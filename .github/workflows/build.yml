@@ -72,6 +72,9 @@ jobs:
 
       - name: Compilar el instalador
         run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }}
+        env:
+          # (1.4.0) las compilaciones de prueba (sin publicar) ven también las skins de prueba de la tienda
+          CAPRI_PRUEBA: ${{ !inputs.publicar && '1' || '' }}
 
       - name: Guardar el instalador (Windows)
         if: matrix.name == 'windows'
