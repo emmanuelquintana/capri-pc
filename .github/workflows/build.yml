@@ -60,7 +60,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev \
             libxdo-dev libssl-dev libxcb1-dev libxcb-shm0-dev libxcb-render0-dev libxrandr-dev \
-            libdbus-1-dev libpipewire-0.3-dev libwayland-dev libgbm-dev libegl1-mesa-dev clang patchelf file
+            libdbus-1-dev libpipewire-0.3-dev libwayland-dev libgbm-dev libegl1-mesa-dev clang patchelf file \
+            libasound2-dev
 
       - name: Revisar que sus páginas tengan todos sus archivos
         run: node tools/check-web.mjs
@@ -71,6 +72,9 @@ jobs:
 
       - name: Compilar el instalador
         run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }}
+        env:
+          # (1.4.0) las compilaciones de prueba (sin publicar) ven también las skins de prueba de la tienda
+          CAPRI_PRUEBA: ${{ !inputs.publicar && '1' || '' }}
 
       - name: Guardar el instalador (Windows)
         if: matrix.name == 'windows'
