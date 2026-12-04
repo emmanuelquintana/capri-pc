@@ -70,6 +70,12 @@ jobs:
         working-directory: src-tauri
         run: cargo clippy --locked
 
+      - name: Probar sesiones y métricas de oídos
+        if: matrix.name == 'linux'
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --locked --lib ears::
+          python3 -m unittest discover -s tools/ci -p test_ears_metrics.py -v
+
       - name: Compilar el instalador
         run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }}
         env:
