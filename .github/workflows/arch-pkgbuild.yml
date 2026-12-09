@@ -1,0 +1,28 @@
+name: Probar paquete Arch
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [PKGBUILD, .github/workflows/arch-pkgbuild.yml]
+
+jobs:
+  pkgbuild:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias de makepkg
+        # Instálalas como root: builder no tiene sudo y makepkg no debe tocar el
+        # gestor de paquetes durante la compilación.
+        run: pacman -Sy --noconfirm --needed base-devel git webkit2gtk-4.1 alsa-lib pipewire
+      - name: Compilar PKGBUILD
+        run: |
+          useradd -m builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su builder -s /bin/bash -c 'cd "$GITHUB_WORKSPACE" && makepkg --noconfirm'
+      - name: Guardar paquete
+        uses: actions/upload-artifact@v4
+        with:
+          name: capri-arch
+          path: '*.pkg.tar.zst'
+          if-no-files-found: error
