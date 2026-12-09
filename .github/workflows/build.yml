@@ -108,7 +108,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "makeappx terminó con código $LASTEXITCODE" }
           if ('${{ inputs.msix_prueba }}' -eq 'true') {
             Copy-Item 'Capri.msix' 'Capri-prueba.msix' -Force
-            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=CapriTest' -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $env:MSIX_PUBLISHER -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable
             $password = ConvertTo-SecureString 'CapriTestOnly' -AsPlainText -Force
             Export-PfxCertificate -Cert $cert -FilePath (Join-Path $env:RUNNER_TEMP 'capri-test.pfx') -Password $password | Out-Null
             $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
@@ -116,6 +116,27 @@ jobs:
             & $signtool.FullName sign /fd SHA256 /f (Join-Path $env:RUNNER_TEMP 'capri-test.pfx') /p CapriTestOnly 'Capri-prueba.msix'
             Export-Certificate -Cert $cert -FilePath (Join-Path $env:GITHUB_WORKSPACE 'Capri-prueba.cer') | Out-Null
           }
+
+      - name: Probar el MSIX instalándolo y abriéndolo (Windows)
+        if: matrix.name == 'windows' && inputs.msix_prueba
+        continue-on-error: true
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Certificate -FilePath 'Capri-prueba.cer' -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+          Add-AppxPackage -Path 'Capri-prueba.msix'
+          $pkg = Get-AppxPackage -Name $env:MSIX_IDENTITY_NAME
+          if (-not $pkg) { throw 'El MSIX no quedó instalado' }
+          Write-Host "Instalado: $($pkg.PackageFullName)"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!Capri"
+          Start-Sleep -Seconds 20
+          $p = Get-Process capri -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'Capri no está en ejecución 20 s después de abrirlo desde el MSIX' }
+          Write-Host "Capri sigue abierto (PID $($p.Id)) con identidad de paquete MSIX: OK"
+          Stop-Process -Name capri -Force
+          Remove-AppxPackage -Package $pkg.PackageFullName
 
       - name: Guardar el instalador (Windows)
         if: matrix.name == 'windows'
