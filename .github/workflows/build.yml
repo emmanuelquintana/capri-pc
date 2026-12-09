@@ -53,6 +53,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # (1.14.12) una caché vieja dejaba whisper.cpp con AVX2 aunque se pidiera sin él (la 1.14.11 salió así y no abría en
+          # PCs viejas). Cambiar este texto obliga a compilarlo de cero; subirlo si algún día vuelve a hacer falta.
+          key: sin-avx-1
 
       - name: Lo que Linux necesita para compilarla
         if: matrix.name == 'linux'
@@ -102,11 +105,30 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
+  # Revisa que el instalador de Windows no traiga instrucciones AVX2/FMA/F16C (whisper.cpp debe compilarse para cualquier PC x86).
+  # Si las trae, la compilación falla y no se puede publicar.
+  verificar:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Capri-windows
+          path: win
+      - name: Buscar instrucciones que una PC vieja no tiene
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q p7zip-full binutils
+          7z x -y -owin/x win/*-setup.exe > /dev/null
+          objdump -d -M intel --no-show-raw-insn win/x/capri.exe 2>/dev/null > dis.txt
+          fma=$(grep -c -E '\svfmadd|\svcvtph2ps' dis.txt || true)
+          echo "FMA/F16C/AVX2 encontradas: $fma"
+          [ "$fma" -eq 0 ] || { echo "::error::capri.exe trae instrucciones AVX2/FMA/F16C: no abriría en PCs viejas"; exit 1; }
+
   # Solo cuando Emma dice «publica» (Actions › Compilar › Run workflow › publicar, o una etiqueta v1.2.3): junta los tres instaladores y
   # crea el release con las novedades de esa versión del CHANGELOG.
   release:
     if: inputs.publicar
-    needs: build
+    needs: [build, verificar]
     runs-on: ubuntu-latest
     permissions:
       contents: write
