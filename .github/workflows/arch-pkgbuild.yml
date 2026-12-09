@@ -12,12 +12,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Dependencias de makepkg
-        run: pacman -Sy --noconfirm --needed base-devel git
+        # Instálalas como root: builder no tiene sudo y makepkg no debe tocar el
+        # gestor de paquetes durante la compilación.
+        run: pacman -Sy --noconfirm --needed base-devel git webkit2gtk-4.1 alsa-lib pipewire
       - name: Compilar PKGBUILD
         run: |
           useradd -m builder
           chown -R builder:builder "$GITHUB_WORKSPACE"
-          su builder -c 'cd "$GITHUB_WORKSPACE" && makepkg --syncdeps --noconfirm --needed'
+          su builder -s /bin/bash -c 'cd "$GITHUB_WORKSPACE" && makepkg --noconfirm'
       - name: Guardar paquete
         uses: actions/upload-artifact@v4
         with:

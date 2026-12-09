@@ -1,6 +1,6 @@
 # Maintainer: Capri contributors
 pkgname=capri-bin
-pkgver=1.14.0
+pkgver=1.14.11
 pkgrel=1
 pkgdesc='Compañera virtual animada para el escritorio'
 arch=('x86_64')
