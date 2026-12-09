@@ -85,9 +85,9 @@ jobs:
         continue-on-error: true  # el MSIX nunca debe romper el instalador de siempre
         shell: pwsh
         env:
-          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'CapriTest' }}
-          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER || 'CN=CapriTest' }}
-          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME || 'Capri (paquete de prueba)' }}
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER || 'CN=47B2B884-E77C-4D80-935D-0D2E3A9D0F69' }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME || 'NexusSoft' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $layout = Join-Path $env:GITHUB_WORKSPACE 'msix-layout'
