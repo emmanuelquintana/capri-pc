@@ -57,8 +57,9 @@ jobs:
         shell: pwsh
         run: |
           $i = (Get-ChildItem hasta\*.exe)[0].FullName
-          Start-Process $i -ArgumentList '/P','/R','/UPDATE' -Wait
-          Start-Sleep 30
+          # sin -Wait: con /R el instalador deja abierta a Capri y -Wait esperaría a que se cierre
+          Start-Process $i -ArgumentList '/P','/R','/UPDATE'
+          Start-Sleep 60
           $vivas = @(Get-Process capri -ErrorAction SilentlyContinue)
           Write-Host "Capri abierta tras actualizar: $($vivas.Count) proceso(s)"
           "VIVAS=$($vivas.Count)" | Out-File $env:GITHUB_ENV -Append
