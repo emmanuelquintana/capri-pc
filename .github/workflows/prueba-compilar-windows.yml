@@ -1,0 +1,34 @@
+# Compila solo Windows desde una rama de Capri-Desktop, SIN caché de Rust (para que whisper.cpp se compile de cero),
+# y guarda capri.exe para revisar qué instrucciones del procesador trae.
+name: Prueba de compilación Windows
+
+on:
+  push:
+    branches: ['claude/project-thread-3x85t0']
+    paths: ['.github/workflows/prueba-compilar-windows.yml']
+  workflow_dispatch:
+    inputs:
+      rama:
+        description: 'Rama de Capri-Desktop'
+        default: main
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama || 'main' }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Compilar (sin caché)
+        working-directory: src-tauri
+        run: cargo build --release --locked
+      - uses: actions/upload-artifact@v4
+        with:
+          name: capri-exe
+          path: src-tauri/target/release/capri.exe
