@@ -1,0 +1,26 @@
+name: Probar paquete Arch
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: [PKGBUILD, .github/workflows/arch-pkgbuild.yml]
+
+jobs:
+  pkgbuild:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencias de makepkg
+        run: pacman -Sy --noconfirm --needed base-devel git
+      - name: Compilar PKGBUILD
+        run: |
+          useradd -m builder
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          su builder -c 'cd "$GITHUB_WORKSPACE" && makepkg --syncdeps --noconfirm --needed'
+      - name: Guardar paquete
+        uses: actions/upload-artifact@v4
+        with:
+          name: capri-arch
+          path: '*.pkg.tar.zst'
+          if-no-files-found: error
