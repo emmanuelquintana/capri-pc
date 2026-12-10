@@ -54,3 +54,16 @@ jobs:
           name: reporte-prueba
           path: reporte.txt
           if-no-files-found: ignore
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama || 'claude/project-thread-3x85t0' }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Revisar que compile en Mac
+        working-directory: src-tauri
+        run: cargo check --locked
