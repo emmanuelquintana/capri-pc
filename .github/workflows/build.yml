@@ -14,6 +14,10 @@ on:
         description: 'Publicar la versión de tauri.conf.json como release (solo cuando Emma lo diga)'
         type: boolean
         default: false
+      msix_prueba:
+        description: 'Firmar también una copia MSIX temporal para probarla en una PC (nunca se publica)'
+        type: boolean
+        default: false
 
 concurrency:
   group: build-${{ github.ref }}
@@ -53,6 +57,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          # (1.14.12) una caché vieja dejaba whisper.cpp con AVX2 aunque se pidiera sin él (la 1.14.11 salió así y no abría en
+          # PCs viejas). Cambiar este texto obliga a compilarlo de cero; subirlo si algún día vuelve a hacer falta.
+          key: sin-avx-1
 
       - name: Lo que Linux necesita para compilarla
         if: matrix.name == 'linux'
@@ -76,12 +83,88 @@ jobs:
           # (1.14.0) las compilaciones de prueba (sin publicar) ven también las skins de prueba de la tienda
           CAPRI_PRUEBA: ${{ !inputs.publicar && '1' || '' }}
 
+      - name: Preparar paquete MSIX (Windows)
+        if: matrix.name == 'windows'
+        continue-on-error: true  # el MSIX nunca debe romper el instalador de siempre
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
+          MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER || 'CN=47B2B884-E77C-4D80-935D-0D2E3A9D0F69' }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME || 'NexusSoft' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $layout = Join-Path $env:GITHUB_WORKSPACE 'msix-layout'
+          New-Item -ItemType Directory -Force -Path $layout | Out-Null
+          New-Item -ItemType Directory -Force -Path (Join-Path $layout 'Assets') | Out-Null
+          Copy-Item 'src-tauri/target/release/capri.exe' $layout -Force
+          Get-ChildItem 'src-tauri/target/release' -File -Include '*.dll' | Copy-Item -Destination $layout -Force -ErrorAction SilentlyContinue
+          if (Test-Path 'src-tauri/target/release/resources') { Copy-Item 'src-tauri/target/release/resources' $layout -Recurse -Force }
+          npm install --no-save --no-package-lock sharp
+          node tools/make-msix-assets.mjs (Join-Path $layout 'Assets')
+          $version = ((Get-Content 'src-tauri/tauri.conf.json' -Raw | ConvertFrom-Json).version + '.0')
+          $manifest = Get-Content 'src-tauri/msix/AppxManifest.xml' -Raw
+          $manifest = $manifest.Replace('{{IDENTITY_NAME}}', $env:MSIX_IDENTITY_NAME).Replace('{{PUBLISHER}}', $env:MSIX_PUBLISHER).Replace('{{PUBLISHER_DISPLAY_NAME}}', $env:MSIX_PUBLISHER_DISPLAY_NAME).Replace('{{VERSION}}', $version)
+          Set-Content (Join-Path $layout 'AppxManifest.xml') $manifest -Encoding UTF8
+          $makeappx = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\makeappx.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $makeappx) { throw 'No se encontró makeappx.exe en el Windows SDK' }
+          & $makeappx.FullName pack /d $layout /p (Join-Path $env:GITHUB_WORKSPACE 'Capri.msix') /o
+          if ($LASTEXITCODE -ne 0) { throw "makeappx terminó con código $LASTEXITCODE" }
+          if ('${{ inputs.msix_prueba }}' -eq 'true') {
+            Copy-Item 'Capri.msix' 'Capri-prueba.msix' -Force
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $env:MSIX_PUBLISHER -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable
+            $password = ConvertTo-SecureString 'CapriTestOnly' -AsPlainText -Force
+            Export-PfxCertificate -Cert $cert -FilePath (Join-Path $env:RUNNER_TEMP 'capri-test.pfx') -Password $password | Out-Null
+            $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+            if (-not $signtool) { throw 'No se encontró signtool.exe en el Windows SDK' }
+            & $signtool.FullName sign /fd SHA256 /f (Join-Path $env:RUNNER_TEMP 'capri-test.pfx') /p CapriTestOnly 'Capri-prueba.msix'
+            Export-Certificate -Cert $cert -FilePath (Join-Path $env:GITHUB_WORKSPACE 'Capri-prueba.cer') | Out-Null
+          }
+
+      - name: Probar el MSIX instalándolo y abriéndolo (Windows)
+        if: matrix.name == 'windows' && inputs.msix_prueba
+        continue-on-error: true
+        shell: pwsh
+        env:
+          MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Import-Certificate -FilePath 'Capri-prueba.cer' -CertStoreLocation 'Cert:\LocalMachine\TrustedPeople' | Out-Null
+          Add-AppxPackage -Path 'Capri-prueba.msix'
+          $pkg = Get-AppxPackage -Name $env:MSIX_IDENTITY_NAME
+          if (-not $pkg) { throw 'El MSIX no quedó instalado' }
+          Write-Host "Instalado: $($pkg.PackageFullName)"
+          Start-Process "shell:AppsFolder\$($pkg.PackageFamilyName)!Capri"
+          Start-Sleep -Seconds 20
+          $p = Get-Process capri -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'Capri no está en ejecución 20 s después de abrirlo desde el MSIX' }
+          Write-Host "Capri sigue abierto (PID $($p.Id)) con identidad de paquete MSIX: OK"
+          Stop-Process -Name capri -Force
+          Remove-AppxPackage -Package $pkg.PackageFullName
+
       - name: Guardar el instalador (Windows)
         if: matrix.name == 'windows'
         uses: actions/upload-artifact@v4
         with:
           name: Capri-windows
           path: src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+
+      - name: Guardar el paquete MSIX (Windows)
+        if: matrix.name == 'windows'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Capri-msix
+          path: Capri.msix
+          if-no-files-found: warn
+
+      - name: Guardar MSIX de prueba (Windows)
+        if: matrix.name == 'windows' && inputs.msix_prueba
+        uses: actions/upload-artifact@v4
+        with:
+          name: Capri-msix-prueba
+          path: |
+            Capri-prueba.msix
+            Capri-prueba.cer
           if-no-files-found: error
 
       - name: Guardar el instalador (Mac)
@@ -102,11 +185,30 @@ jobs:
             src-tauri/target/release/bundle/appimage/*.AppImage
           if-no-files-found: error
 
+  # Revisa que el instalador de Windows no traiga instrucciones AVX2/FMA/F16C (whisper.cpp debe compilarse para cualquier PC x86).
+  # Si las trae, la compilación falla y no se puede publicar.
+  verificar:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Capri-windows
+          path: win
+      - name: Buscar instrucciones que una PC vieja no tiene
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q p7zip-full binutils
+          7z x -y -owin/x win/*-setup.exe > /dev/null
+          objdump -d -M intel --no-show-raw-insn win/x/capri.exe 2>/dev/null > dis.txt
+          fma=$(grep -c -E '\svfmadd|\svcvtph2ps' dis.txt || true)
+          echo "FMA/F16C/AVX2 encontradas: $fma"
+          [ "$fma" -eq 0 ] || { echo "::error::capri.exe trae instrucciones AVX2/FMA/F16C: no abriría en PCs viejas"; exit 1; }
+
   # Solo cuando Emma dice «publica» (Actions › Compilar › Run workflow › publicar, o una etiqueta v1.2.3): junta los tres instaladores y
   # crea el release con las novedades de esa versión del CHANGELOG.
   release:
     if: inputs.publicar
-    needs: build
+    needs: [build, verificar]
     runs-on: ubuntu-latest
     permissions:
       contents: write
