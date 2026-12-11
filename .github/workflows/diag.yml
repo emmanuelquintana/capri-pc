@@ -1,0 +1,24 @@
+name: Diagnóstico AVX2
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Ejecución de Compilar con el artefacto Capri-windows'
+        required: true
+jobs:
+  diag:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Capri-windows
+          path: win
+          run-id: ${{ inputs.run_id }}
+          github-token: ${{ github.token }}
+      - name: Dónde están las instrucciones
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q p7zip-full binutils
+          7z x -y -owin/x win/*-setup.exe > /dev/null
+          objdump -d -M intel --no-show-raw-insn win/x/capri.exe 2>/dev/null > dis.txt
+          echo "total: $(grep -c -E '\svfmadd|\svcvtph2ps' dis.txt)"
+          awk '/^[0-9a-f]+ <.*>:$/ {fn=$0} /\svfmadd|\svcvtph2ps/ {c[fn]++} END {for (f in c) print c[f], f}' dis.txt | sort -rn | head -60
