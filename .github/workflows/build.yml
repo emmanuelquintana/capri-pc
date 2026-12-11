@@ -202,7 +202,11 @@ jobs:
           objdump -d -M intel --no-show-raw-insn win/x/capri.exe 2>/dev/null > dis.txt
           fma=$(grep -c -E '\svfmadd|\svcvtph2ps' dis.txt || true)
           echo "FMA/F16C/AVX2 encontradas: $fma"
-          [ "$fma" -eq 0 ] || { echo "::error::capri.exe trae instrucciones AVX2/FMA/F16C: no abriría en PCs viejas"; exit 1; }
+          # (1.15.8, Emma lo aprobó) Oídos V2 trae onnxruntime (sherpa-onnx) estático: sus rutas rápidas con AVX2/FMA (~9100 instrucciones,
+          # medidas en la compilación 48732669145) solo corren si la PC las tiene, y Capri ni intenta Oídos V2 sin AVX2 (ears2::cpu_ok).
+          # El tope vigila lo demás: si sube, algo (whisper, otra librería) se compiló para un procesador nuevo.
+          MAX=9300
+          [ "$fma" -le "$MAX" ] || { echo "::error::capri.exe trae más instrucciones AVX2/FMA/F16C de las esperadas ($fma > $MAX): no abriría en PCs viejas"; exit 1; }
 
   # Solo cuando Emma dice «publica» (Actions › Compilar › Run workflow › publicar, o una etiqueta v1.2.3): junta los tres instaladores y
   # crea el release con las novedades de esa versión del CHANGELOG.
