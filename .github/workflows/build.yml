@@ -63,10 +63,11 @@ jobs:
 
       # (1.16.5) sherpa-onnx (Oídos V2) reusa su carpeta de librerías si existe, aunque la caché la haya dejado vacía:
       # al recompilar de cero fallaba con «could not find native static library sherpa-onnx-c-api». Se borra para que
-      # vuelva a bajarla cuando la necesite.
+      # vuelva a bajarla cuando la necesite, junto con lo que ya había corrido su build.rs (si no, cargo no lo repite y
+      # sigue apuntando a la carpeta vacía).
       - name: Que Oídos V2 vuelva a bajar sus librerías
         shell: bash
-        run: rm -rf src-tauri/target/sherpa-onnx-prebuilt src-tauri/target/*/sherpa-onnx-prebuilt
+        run: find src-tauri/target -maxdepth 4 -type d \( -name sherpa-onnx-prebuilt -o -name 'sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + 2>/dev/null || true
 
       - name: Lo que Linux necesita para compilarla
         if: matrix.name == 'linux'
