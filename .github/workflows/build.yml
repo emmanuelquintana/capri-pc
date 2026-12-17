@@ -61,6 +61,13 @@ jobs:
           # PCs viejas). Cambiar este texto obliga a compilarlo de cero; subirlo si algún día vuelve a hacer falta.
           key: sin-avx-1
 
+      # (1.16.5) sherpa-onnx (Oídos V2) reusa su carpeta de librerías si existe, aunque la caché la haya dejado vacía:
+      # al recompilar de cero fallaba con «could not find native static library sherpa-onnx-c-api». Se borra para que
+      # vuelva a bajarla cuando la necesite.
+      - name: Que Oídos V2 vuelva a bajar sus librerías
+        shell: bash
+        run: rm -rf src-tauri/target/sherpa-onnx-prebuilt src-tauri/target/*/sherpa-onnx-prebuilt
+
       - name: Lo que Linux necesita para compilarla
         if: matrix.name == 'linux'
         run: |
