@@ -61,13 +61,30 @@ jobs:
           # PCs viejas). Cambiar este texto obliga a compilarlo de cero; subirlo si algún día vuelve a hacer falta.
           key: sin-avx-1
 
-      # (1.16.5) sherpa-onnx (Oídos V2) reusa su carpeta de librerías si existe, aunque la caché la haya dejado vacía:
-      # al recompilar de cero fallaba con «could not find native static library sherpa-onnx-c-api». Se borra para que
-      # vuelva a bajarla cuando la necesite, junto con lo que ya había corrido su build.rs (si no, cargo no lo repite y
-      # sigue apuntando a la carpeta vacía).
+      # (1.16.5) sherpa-onnx (Oídos V2) reusa target/sherpa-onnx-prebuilt si la carpeta existe, aunque la caché la haya
+      # dejado vacía: al recompilar de cero fallaba con «could not find native static library sherpa-onnx-c-api».
+      # Sus archivos se bajan aquí y se le pasan con SHERPA_ONNX_ARCHIVE_DIR: como esa variable es nueva, cargo vuelve a
+      # correr su build.rs, y sin la carpeta vieja los desempaca de nuevo.
       - name: Que Oídos V2 vuelva a bajar sus librerías
         shell: bash
-        run: find src-tauri/target -maxdepth 4 -type d \( -name sherpa-onnx-prebuilt -o -name 'sherpa-onnx-sys-*' \) -prune -exec rm -rf {} + 2>/dev/null || true
+        run: |
+          V=$(grep -A1 '^name = "sherpa-onnx-sys"' src-tauri/Cargo.lock | sed -n 's/^version = "\(.*\)"/\1/p')
+          D="$RUNNER_TEMP/sherpa-onnx-archivos"
+          if command -v cygpath >/dev/null; then D=$(cygpath -m "$D"); fi
+          mkdir -p "$D"
+          case "${{ matrix.name }}" in
+            linux) N="linux-x64-static-lib" ;;
+            windows) N="win-x64-static-MT-Release-lib" ;;
+            mac) N="osx-x64-static-lib osx-arm64-static-lib" ;;
+          esac
+          for n in $N; do
+            f="sherpa-onnx-v$V-$n.tar.bz2"
+            curl -fsSL --retry 5 -o "$D/$f" "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$V/$f"
+          done
+          ls -la "$D"
+          echo "SHERPA_ONNX_ARCHIVE_DIR=$D" >> "$GITHUB_ENV"
+          echo "antes:"; find src-tauri/target -maxdepth 4 -name '*sherpa*' 2>/dev/null || true
+          find src-tauri/target -maxdepth 4 -type d -name sherpa-onnx-prebuilt -prune -exec rm -rf {} + 2>/dev/null || true
 
       - name: Lo que Linux necesita para compilarla
         if: matrix.name == 'linux'
