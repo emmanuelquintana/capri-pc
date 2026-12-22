@@ -190,8 +190,13 @@ jobs:
             mac) files=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg) ;;
             linux) files="$(ls src-tauri/target/release/bundle/deb/*.deb) $(ls src-tauri/target/release/bundle/appimage/*.AppImage)" ;;
           esac
-          tar -cf beta.tar $files
-          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in beta.tar -out "beta-out/Capri-${{ matrix.name }}-beta.tar.enc" -pass env:CODE
+          if [ "${{ matrix.name }}" = windows ]; then
+            # en Windows se abre con 7-Zip (clic derecho › Extraer aquí, y pide la frase)
+            7z a -t7z -mhe=on -p"$CODE" "beta-out/Capri-windows-beta.7z" $files > /dev/null
+          else
+            tar -cf beta.tar $files
+            openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -in beta.tar -out "beta-out/Capri-${{ matrix.name }}-beta.tar.enc" -pass env:CODE
+          fi
           ls -la beta-out
 
       - name: Guardar el instalador cifrado
@@ -199,7 +204,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Capri-${{ matrix.name }}-beta-cifrado
-          path: beta-out/*.enc
+          path: beta-out/*
           retention-days: 3
           if-no-files-found: error
 
