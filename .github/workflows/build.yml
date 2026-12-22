@@ -14,6 +14,10 @@ on:
         description: 'Publicar la versión de tauri.conf.json como release (solo cuando Emma lo diga)'
         type: boolean
         default: false
+      guardar:
+        description: 'Guardar los instaladores como artefactos de la ejecución (en un repo público los puede bajar cualquiera con cuenta de GitHub: déjalo apagado para solo comprobar que compila)'
+        type: boolean
+        default: false
       msix_prueba:
         description: 'Firmar también una copia MSIX temporal para probarla en una PC (nunca se publica)'
         type: boolean
@@ -167,7 +171,7 @@ jobs:
           Remove-AppxPackage -Package $pkg.PackageFullName
 
       - name: Guardar el instalador (Windows)
-        if: matrix.name == 'windows'
+        if: (matrix.name == 'windows') && (inputs.guardar || inputs.publicar)
         uses: actions/upload-artifact@v4
         with:
           name: Capri-windows
@@ -175,7 +179,7 @@ jobs:
           if-no-files-found: error
 
       - name: Guardar el paquete MSIX (Windows)
-        if: matrix.name == 'windows'
+        if: (matrix.name == 'windows') && (inputs.guardar || inputs.publicar)
         uses: actions/upload-artifact@v4
         with:
           name: Capri-msix
@@ -183,7 +187,7 @@ jobs:
           if-no-files-found: warn
 
       - name: Guardar MSIX de prueba (Windows)
-        if: matrix.name == 'windows' && inputs.msix_prueba
+        if: (matrix.name == 'windows' && inputs.msix_prueba) && (inputs.guardar || inputs.publicar)
         uses: actions/upload-artifact@v4
         with:
           name: Capri-msix-prueba
@@ -193,7 +197,7 @@ jobs:
           if-no-files-found: error
 
       - name: Guardar el instalador (Mac)
-        if: matrix.name == 'mac'
+        if: (matrix.name == 'mac') && (inputs.guardar || inputs.publicar)
         uses: actions/upload-artifact@v4
         with:
           name: Capri-mac
@@ -201,7 +205,7 @@ jobs:
           if-no-files-found: error
 
       - name: Guardar el instalador (Linux)
-        if: matrix.name == 'linux'
+        if: (matrix.name == 'linux') && (inputs.guardar || inputs.publicar)
         uses: actions/upload-artifact@v4
         with:
           name: Capri-linux
@@ -213,6 +217,7 @@ jobs:
   # Revisa que el instalador de Windows no traiga instrucciones AVX2/FMA/F16C (whisper.cpp debe compilarse para cualquier PC x86).
   # Si las trae, la compilación falla y no se puede publicar.
   verificar:
+    if: inputs.guardar || inputs.publicar
     needs: build
     runs-on: ubuntu-24.04
     steps:
