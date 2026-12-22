@@ -24,6 +24,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Las pruebas automáticas de Capri PC (lo que entienden sus comandos, juegos, noticias, chat…). Corren en paralelo
+  # con las compilaciones, en un solo Linux sin Rust, así que no alargan la espera. Este repo es PÚBLICO y el código
+  # no: aquí solo se escribe cuántas pasaron y el nombre de los ARCHIVOS que fallaron, nunca el detalle de la prueba.
+  # No es requisito de ningún paso de publicación: si fallan, se ve en rojo y se decide.
+  pruebas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Correr todas las pruebas automáticas
+        run: |
+          files=$(grep -lE "node:test" tools/tests/*.mjs tools/tests/*.cjs 2>/dev/null | sort)
+          [ -n "$files" ] || { echo "::error::No encontré pruebas"; exit 1; }
+          failed=""
+          total=0; bad=0
+          for f in $files; do
+            out=$(node --test "$f" 2>&1) || true
+            p=$(echo "$out" | grep -E '^# pass ' | awk '{print $3}'); k=$(echo "$out" | grep -E '^# fail ' | awk '{print $3}')
+            total=$((total + ${p:-0} + ${k:-0})); bad=$((bad + ${k:-0}))
+            if [ "${k:-1}" != "0" ] || [ -z "$p" ]; then failed="$failed $(basename "$f")"; fi
+          done
+          echo "Pruebas: $total, fallaron: $bad"
+          if [ -n "$failed" ]; then echo "::error::Archivos de pruebas con fallas:$failed"; exit 1; fi
+
   build:
     strategy:
       fail-fast: false
