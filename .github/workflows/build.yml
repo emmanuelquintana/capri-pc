@@ -45,6 +45,15 @@ jobs:
           repository: emmanuelquintana/Capri-Desktop
           ref: ${{ inputs.rama }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          persist-credentials: false
+
+      - name: Revisar que la llave pública de las actualizaciones esté puesta
+        if: inputs.publicar && matrix.name == 'linux'
+        run: |
+          grep -vE '^[[:space:]]*(#|$)' src-tauri/update-pubkey.txt | grep -qvx 'PENDIENTE' || {
+            echo "::error::Falta la llave pública de las actualizaciones en src-tauri/update-pubkey.txt de Capri-Desktop (todavía dice PENDIENTE). Sin ella la app no podría comprobar la firma."
+            exit 1
+          }
 
       - uses: actions/setup-node@v4
         with:
@@ -214,6 +223,9 @@ jobs:
     if: inputs.publicar
     needs: [build, verificar]
     runs-on: ubuntu-latest
+    # Los secretos de la firma (CAPRI_UPDATE_SIGNING_KEY y su contraseña) se guardan en este «environment» y solo se ven aquí:
+    # en Settings › Environments › publicar se puede limitar a la rama main y pedir tu aprobación antes de cada release.
+    environment: publicar
     permissions:
       contents: write
     steps:
@@ -222,11 +234,38 @@ jobs:
           repository: emmanuelquintana/Capri-Desktop
           ref: ${{ inputs.rama }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          persist-credentials: false
 
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
+
+      # Firma propia de las actualizaciones: un archivo chico (update.json) con la versión y la huella SHA-256 de cada instalador,
+      # firmado con la llave de Emma. La app lo comprueba antes de ejecutar nada (src-tauri/src/sigcheck.rs en Capri-Desktop).
+      # Las versiones anteriores a esta firma ignoran estos dos archivos y se actualizan igual.
+      - name: Firmar las actualizaciones
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.CAPRI_UPDATE_SIGNING_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.CAPRI_UPDATE_SIGNING_KEY_PASSWORD }}
+        run: |
+          [ -n "$TAURI_SIGNING_PRIVATE_KEY" ] || { echo "::error::Falta el secreto CAPRI_UPDATE_SIGNING_KEY (la llave privada de las actualizaciones). Sin firma las PCs nuevas no se actualizan solas."; exit 1; }
+          grep -vE '^[[:space:]]*(#|$)' src-tauri/update-pubkey.txt | grep -qvx 'PENDIENTE' || { echo "::error::src-tauri/update-pubkey.txt sigue en PENDIENTE"; exit 1; }
+          VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
+          VERSION="$VERSION" node <<'JS'
+          const fs = require('fs'), path = require('path'), crypto = require('crypto');
+          const walk = (d) => fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]));
+          const files = {};
+          for (const f of walk('dist')) {
+            if (!/(-setup\.exe|\.dmg|\.deb|\.appimage)$/i.test(f)) continue;
+            files[path.basename(f)] = crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex');
+          }
+          if (Object.keys(files).length < 4) throw new Error('Faltan instaladores para el manifiesto');
+          fs.writeFileSync('dist/update.json', JSON.stringify({ version: process.env.VERSION, files }, null, 1));
+          JS
+          npx --yes @tauri-apps/cli@2 signer sign dist/update.json
+          [ -s dist/update.json.sig ] || { echo "::error::No se creó dist/update.json.sig"; exit 1; }
+          cat dist/update.json
 
       - name: Publicar el release
         env:
@@ -253,5 +292,5 @@ jobs:
           mapfile -t files < <(find dist -type f \( -name '*-setup.exe' -o -name '*.dmg' -o -name '*.deb' -o -name '*.AppImage' \))
           printf '%s\n' "${files[@]}"
           [ "${#files[@]}" -ge 4 ] || { echo "Faltan instaladores"; exit 1; }
-          gh release create "$TAG" "${files[@]}" -R "$DOWNLOADS" \
+          gh release create "$TAG" "${files[@]}" dist/update.json dist/update.json.sig -R "$DOWNLOADS" \
             --title "Capri $VERSION" --notes-file notes.md --latest
