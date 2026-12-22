@@ -44,6 +44,13 @@ jobs:
             args: ''
     runs-on: ${{ matrix.os }}
     steps:
+      - name: Comprobar que hay con qué cifrar
+        if: inputs.guardar && !inputs.publicar
+        shell: bash
+        env:
+          CODE: ${{ secrets.CAPRI_BETA_CODE }}
+        run: '[ -n "$CODE" ] || { echo "::error::Falta el secreto CAPRI_BETA_CODE en capri-pc: sin él no se guarda ningún instalador"; exit 1; }'
+
       - uses: actions/checkout@v4
         with:
           repository: emmanuelquintana/Capri-Desktop
