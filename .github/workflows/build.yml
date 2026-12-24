@@ -61,13 +61,16 @@ jobs:
           IDENTITY: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
         run: |
           set -euo pipefail
+          export PATH="$PATH:/c/Program Files/7-Zip"
           [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::El número de corrida debe ser solo dígitos"; exit 1; }
           [ -n "$CODE" ] || { echo "::error::Falta CAPRI_BETA_CODE"; exit 1; }
+          which 7z gh
           gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n Capri-windows-beta-cifrado -D dl
           7z x -y -p"$CODE" -oout dl/Capri-windows-beta.7z > /dev/null
           msix=$(find out -name Capri.msix | head -1)
           [ -n "$msix" ] || { echo "::error::Esa corrida no trae Capri.msix"; exit 1; }
-          mk=$(ls /c/Program\ Files\ \(x86\)/Windows\ Kits/10/bin/*/x64/makeappx.exe | sort -r | head -1)
+          mk=$(find "/c/Program Files (x86)/Windows Kits/10/bin" -path '*x64/makeappx.exe' | sort -r | head -1)
+          echo "makeappx: $mk"
           "$mk" unpack /p "$msix" /d unpacked /o > /dev/null
           rm -f unpacked/AppxBlockMap.xml "unpacked/[Content_Types].xml" unpacked/AppxSignature.p7x
           sed -i 's#<PublisherDisplayName>[^<]*</PublisherDisplayName>#<PublisherDisplayName>Kodaura</PublisherDisplayName>#' unpacked/AppxManifest.xml
