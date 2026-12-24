@@ -292,8 +292,8 @@ jobs:
     needs: [build, verificar]
     runs-on: ubuntu-latest
     # Los secretos de la firma (CAPRI_UPDATE_SIGNING_KEY y su contraseña) se guardan en este «environment» y solo se ven aquí:
-    # en Settings › Environments › publicar se puede limitar a la rama main y pedir tu aprobación antes de cada release.
-    environment: publicar
+    # en Settings › Environments › capri-pc se puede limitar a la rama main y pedir tu aprobación antes de cada release.
+    environment: capri-pc
     permissions:
       contents: write
     steps:
