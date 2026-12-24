@@ -31,6 +31,10 @@ on:
         description: 'Con msix_de_corrida: dejar también los instaladores de Windows, Mac y Linux de esa corrida, sin código, en otro borrador de release'
         type: boolean
         default: false
+      corregir_msix_de_corrida:
+        description: 'Número de una corrida con msix_tienda: reempaqueta ese mismo Capri.msix cambiando SOLO PublisherDisplayName a Kodaura (sin recompilar) y lo deja como borrador de release «corregido»'
+        type: string
+        default: ''
       msix_de_corrida:
         description: 'Número de una corrida con guardar y msix_tienda: saca Capri.msix de su paquete cifrado y lo deja SIN código ni zip como borrador de release (solo lo ve quien tiene permiso de escritura en el repo). No compila nada'
         type: string
@@ -41,8 +45,50 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  msix-corregido:
+    if: inputs.corregir_msix_de_corrida != ''
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Reempaquetar Capri.msix con el nombre de editor de la tienda
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ secrets.CAPRI_BETA_CODE }}
+          RUN_ID: ${{ inputs.corregir_msix_de_corrida }}
+          IDENTITY: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::El número de corrida debe ser solo dígitos"; exit 1; }
+          [ -n "$CODE" ] || { echo "::error::Falta CAPRI_BETA_CODE"; exit 1; }
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n Capri-windows-beta-cifrado -D dl
+          7z x -y -p"$CODE" -oout dl/Capri-windows-beta.7z > /dev/null
+          msix=$(find out -name Capri.msix | head -1)
+          [ -n "$msix" ] || { echo "::error::Esa corrida no trae Capri.msix"; exit 1; }
+          mk=$(ls /c/Program\ Files\ \(x86\)/Windows\ Kits/10/bin/*/x64/makeappx.exe | sort -r | head -1)
+          "$mk" unpack /p "$msix" /d unpacked /o > /dev/null
+          rm -f unpacked/AppxBlockMap.xml "unpacked/[Content_Types].xml" unpacked/AppxSignature.p7x
+          sed -i 's#<PublisherDisplayName>[^<]*</PublisherDisplayName>#<PublisherDisplayName>Kodaura</PublisherDisplayName>#' unpacked/AppxManifest.xml
+          "$mk" pack /d unpacked /p Capri-corregido.msix /o > /dev/null
+          rm -rf check && mkdir check && 7z x -y -ocheck Capri-corregido.msix AppxManifest.xml > /dev/null
+          grep -oE '<Identity [^>]*' check/AppxManifest.xml
+          grep -oE '<PublisherDisplayName>[^<]*' check/AppxManifest.xml
+          grep -q "Name=\"$IDENTITY\"" check/AppxManifest.xml || { echo "::error::Identity Name cambió"; exit 1; }
+          grep -q 'Version="1.17.0.0"' check/AppxManifest.xml || { echo "::error::La versión no es 1.17.0.0"; exit 1; }
+          grep -q '<PublisherDisplayName>Kodaura</PublisherDisplayName>' check/AppxManifest.xml || { echo "::error::PublisherDisplayName no es Kodaura"; exit 1; }
+          ! grep -q NexusSoft <(grep -v '<Identity ' check/AppxManifest.xml) || { echo "::error::NexusSoft sigue en otro texto"; exit 1; }
+          n1=$(7z l -slt "$msix" | grep -c '^Path = '); n2=$(7z l -slt Capri-corregido.msix | grep -c '^Path = ')
+          echo "archivos antes/después: $n1 / $n2"
+          cp Capri-corregido.msix Capri.msix
+          tag="tienda-1.17.0.0-corregido-borrador"
+          gh release list -R "$GITHUB_REPOSITORY" --json tagName,isDraft,name --jq '.[]|select(.isDraft and (.name|startswith("Microsoft Store CORREGIDO")))|.tagName' | while read -r t; do gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true; done
+          gh release create "$tag" Capri.msix -R "$GITHUB_REPOSITORY" --draft --title "Microsoft Store CORREGIDO 1.17.0.0 (editor Kodaura; borrador, no es una versión)" --notes "Mismo contenido que el anterior; solo cambia PublisherDisplayName a Kodaura. Sin firmar: la Store lo firma."
+          sha256sum Capri.msix | tee -a "$GITHUB_STEP_SUMMARY"
+
   msix-borrador:
-    if: inputs.msix_de_corrida != ''
+    if: inputs.msix_de_corrida != '' && inputs.corregir_msix_de_corrida == ''
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -91,7 +137,7 @@ jobs:
           sha256sum out/Capri.msix | tee -a "$GITHUB_STEP_SUMMARY"
 
   build:
-    if: inputs.msix_de_corrida == ''
+    if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == ''
     strategy:
       fail-fast: false
       matrix:
@@ -198,7 +244,7 @@ jobs:
         env:
           MSIX_IDENTITY_NAME: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
           MSIX_PUBLISHER: ${{ vars.MSIX_PUBLISHER || secrets.MSIX_PUBLISHER || 'CN=47B2B884-E77C-4D80-935D-0D2E3A9D0F69' }}
-          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME || 'NexusSoft' }}
+          MSIX_PUBLISHER_DISPLAY_NAME: ${{ vars.MSIX_PUBLISHER_DISPLAY_NAME || secrets.MSIX_PUBLISHER_DISPLAY_NAME || 'Kodaura' }}
         run: |
           $ErrorActionPreference = 'Stop'
           $layout = Join-Path $env:GITHUB_WORKSPACE 'msix-layout'
