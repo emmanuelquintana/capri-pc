@@ -119,6 +119,46 @@ jobs:
           done
           diff <(tr -d '\r' < m${RUNS%,*}/AppxManifest.xml) <(tr -d '\r' < m${RUNS#*,}/AppxManifest.xml) && echo "MANIFIESTOS IGUALES" || true
 
+  msix-final:
+    if: inputs.msix_final_de_corrida != ''
+    runs-on: windows-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Reempaquetar el Capri.msix de la corrida publicada con el nombre y el editor de la tienda
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.msix_final_de_corrida }}
+          IDENTITY: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
+        run: |
+          set -euo pipefail
+          export PATH="$PATH:/c/Program Files/7-Zip"
+          export MSYS2_ARG_CONV_EXCL="*"
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::El número de corrida debe ser solo dígitos"; exit 1; }
+          gh run view "$RUN_ID" -R "$GITHUB_REPOSITORY" --json headBranch,headSha,event,conclusion --jq '"corrida \(.headBranch) \(.headSha) \(.event) \(.conclusion)"'
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n Capri-msix -D dl
+          mk=$(find "/c/Program Files (x86)/Windows Kits/10/bin" -path '*x64/makeappx.exe' | sort -r | head -1)
+          "$mk" unpack /p "$(cygpath -w dl/Capri.msix)" /d unpacked /o | tail -1
+          rm -f unpacked/AppxBlockMap.xml "unpacked/[Content_Types].xml" unpacked/AppxSignature.p7x
+          NAME=$'Capri - Compa\xc3\xb1era virtual'
+          sed -i -e "s#<PublisherDisplayName>[^<]*</PublisherDisplayName>#<PublisherDisplayName>Kodaura</PublisherDisplayName>#" -e "s#<DisplayName>Capri</DisplayName>#<DisplayName>$NAME</DisplayName>#" unpacked/AppxManifest.xml
+          out=Capri-1.17.0-tienda.msix
+          "$mk" pack /d unpacked /p "$out" /o | tail -1
+          rm -rf check && mkdir check && 7z x -y -ocheck "$out" AppxManifest.xml > /dev/null
+          echo "--- manifiesto final"; grep -E "<Identity|<DisplayName|<PublisherDisplayName|DisplayName=|Resource |Capability" check/AppxManifest.xml | cut -c1-230
+          grep -q "Name=\"$IDENTITY\"" check/AppxManifest.xml || { echo "::error::Identity Name cambió"; exit 1; }
+          grep -q 'Version="1.17.0.0"' check/AppxManifest.xml || { echo "::error::La versión no es 1.17.0.0"; exit 1; }
+          grep -q '<PublisherDisplayName>Kodaura</PublisherDisplayName>' check/AppxManifest.xml || { echo "::error::Editor no es Kodaura"; exit 1; }
+          grep -q "<DisplayName>$NAME</DisplayName>" check/AppxManifest.xml || { echo "::error::DisplayName no es el reservado"; exit 1; }
+          grep -qi 'beta' check/AppxManifest.xml && { echo "::error::Dice beta"; exit 1; } || true
+          echo "archivos: $(7z l -slt "$out" | grep -c '^Path = ')"
+          tag="tienda-1.17.0.0-final-borrador"
+          gh release list -R "$GITHUB_REPOSITORY" --json tagName,isDraft,name --jq '.[]|select(.isDraft and (.name|startswith("Microsoft Store FINAL")))|.tagName' | while read -r t; do gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true; done
+          gh release create "$tag" "$out" -R "$GITHUB_REPOSITORY" --draft --title "Microsoft Store FINAL 1.17.0.0 (Capri - Compañera virtual, editor Kodaura; borrador, no es una versión)" --notes "Sale del Capri.msix de la corrida publicada de la 1.17.0. Cambian solo el nombre mostrado y el editor. Sin firmar: la Store lo firma."
+          sha256sum "$out" | tee -a "$GITHUB_STEP_SUMMARY"
+
   msix-borrador:
     if: inputs.msix_de_corrida != '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
     runs-on: ubuntu-24.04
