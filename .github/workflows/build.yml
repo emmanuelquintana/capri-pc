@@ -76,7 +76,7 @@ jobs:
             gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n Capri-mac-beta-cifrado -D dl-mac
             gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n Capri-linux-beta-cifrado -D dl-linux
             mkdir -p inst
-            cp out/*-setup.exe inst/
+            find out -name '*.exe' -exec cp {} inst/ \;
             for o in mac linux; do
               openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -in dl-$o/Capri-$o-beta.tar.enc -pass env:CODE | tar -x -C inst --strip-components=0
             done
