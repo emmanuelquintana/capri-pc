@@ -88,7 +88,7 @@ jobs:
           grep -oE '<Identity [^>]*' check/AppxManifest.xml
           grep -oE '<PublisherDisplayName>[^<]*' check/AppxManifest.xml
           grep -q "Name=\"$IDENTITY\"" check/AppxManifest.xml || { echo "::error::Identity Name cambió"; exit 1; }
-          grep -q 'Version="1.17.0.0"' check/AppxManifest.xml || { echo "::error::La versión no es 1.17.0.0"; exit 1; }
+          grep -q "Version=\"$ver\"" check/AppxManifest.xml || { echo "::error::La versión cambió al reempaquetar"; exit 1; }
           grep -q '<PublisherDisplayName>Kodaura</PublisherDisplayName>' check/AppxManifest.xml || { echo "::error::PublisherDisplayName no es Kodaura"; exit 1; }
           ! grep -q NexusSoft <(grep -v '<Identity ' check/AppxManifest.xml) || { echo "::error::NexusSoft sigue en otro texto"; exit 1; }
           n1=$(7z l -slt "$msix" | grep -c '^Path = '); n2=$(7z l -slt Capri-corregido.msix | grep -c '^Path = ')
@@ -144,19 +144,21 @@ jobs:
           rm -f unpacked/AppxBlockMap.xml "unpacked/[Content_Types].xml" unpacked/AppxSignature.p7x
           NAME=$'Capri - Compa\xc3\xb1era virtual'
           sed -i -e "s#<PublisherDisplayName>[^<]*</PublisherDisplayName>#<PublisherDisplayName>Kodaura</PublisherDisplayName>#" -e "s#<DisplayName>Capri</DisplayName>#<DisplayName>$NAME</DisplayName>#" unpacked/AppxManifest.xml
-          out=Capri-1.17.0-tienda.msix
+          ver=$(grep -oE '<Identity [^>]*' unpacked/AppxManifest.xml | grep -oE ' Version="[^"]*"' | head -1 | sed -E 's/ Version="([^"]*)"/\1/')
+          [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::No pude leer la versión del paquete"; exit 1; }
+          out="Capri-${ver%.0}-tienda.msix"
           "$mk" pack /d unpacked /p "$out" /o | tail -1
           rm -rf check && mkdir check && 7z x -y -ocheck "$out" AppxManifest.xml > /dev/null
           echo "--- manifiesto final"; grep -E "<Identity|<DisplayName|<PublisherDisplayName|DisplayName=|Resource |Capability" check/AppxManifest.xml | cut -c1-230
           grep -q "Name=\"$IDENTITY\"" check/AppxManifest.xml || { echo "::error::Identity Name cambió"; exit 1; }
-          grep -q 'Version="1.17.0.0"' check/AppxManifest.xml || { echo "::error::La versión no es 1.17.0.0"; exit 1; }
+          grep -q "Version=\"$ver\"" check/AppxManifest.xml || { echo "::error::La versión cambió al reempaquetar"; exit 1; }
           grep -q '<PublisherDisplayName>Kodaura</PublisherDisplayName>' check/AppxManifest.xml || { echo "::error::Editor no es Kodaura"; exit 1; }
           grep -q "<DisplayName>$NAME</DisplayName>" check/AppxManifest.xml || { echo "::error::DisplayName no es el reservado"; exit 1; }
           grep -qi 'beta' check/AppxManifest.xml && { echo "::error::Dice beta"; exit 1; } || true
           echo "archivos: $(7z l -slt "$out" | grep -c '^Path = ')"
-          tag="tienda-1.17.0.0-final-borrador"
+          tag="tienda-$ver-final-borrador"
           gh release list -R "$GITHUB_REPOSITORY" --json tagName,isDraft,name --jq '.[]|select(.isDraft and (.name|startswith("Microsoft Store FINAL")))|.tagName' | while read -r t; do gh release delete "$t" -R "$GITHUB_REPOSITORY" --yes 2>/dev/null || true; done
-          gh release create "$tag" "$out" -R "$GITHUB_REPOSITORY" --draft --title "Microsoft Store FINAL 1.17.0.0 (Capri - Compañera virtual, editor Kodaura; borrador, no es una versión)" --notes "Sale del Capri.msix de la corrida publicada de la 1.17.0. Cambian solo el nombre mostrado y el editor. Sin firmar: la Store lo firma."
+          gh release create "$tag" "$out" -R "$GITHUB_REPOSITORY" --draft --title "Microsoft Store FINAL $ver (Capri - Compañera virtual, editor Kodaura; borrador, no es una versión)" --notes "Sale del Capri.msix de la corrida publicada. Cambian solo el nombre mostrado y el editor. Sin firmar: la Store lo firma."
           sha256sum "$out" | tee -a "$GITHUB_STEP_SUMMARY"
 
   msix-borrador:
