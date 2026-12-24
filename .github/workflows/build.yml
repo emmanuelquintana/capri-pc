@@ -18,6 +18,10 @@ on:
         description: 'Guardar los instaladores CIFRADOS con el secreto CAPRI_BETA_CODE (nunca sin cifrar: este repo es público). Apagado = solo comprobar que compila'
         type: boolean
         default: false
+      msix_tienda:
+        description: 'Con guardar: compilar como para la tienda (sin skins de prueba) y meter Capri.msix, sin firmar, dentro del paquete cifrado de Windows, para subirlo a Microsoft Partner Center'
+        type: boolean
+        default: false
       msix_prueba:
         description: 'Firmar también una copia MSIX temporal para probarla en una PC (nunca se publica)'
         type: boolean
@@ -126,7 +130,7 @@ jobs:
         run: npx --yes @tauri-apps/cli@2 build ${{ matrix.args }}
         env:
           # (1.14.0) las compilaciones de prueba (sin publicar) ven también las skins de prueba de la tienda
-          CAPRI_PRUEBA: ${{ !inputs.publicar && '1' || '' }}
+          CAPRI_PRUEBA: ${{ !inputs.publicar && !inputs.msix_tienda && '1' || '' }}
 
       - name: Preparar paquete MSIX (Windows)
         if: matrix.name == 'windows'
@@ -201,6 +205,7 @@ jobs:
           esac
           if [ "${{ matrix.name }}" = windows ]; then
             # en Windows se abre con 7-Zip (clic derecho › Extraer aquí, y pide la frase)
+            [ "${{ inputs.msix_tienda }}" = true ] && [ -f Capri.msix ] && files="$files Capri.msix"
             7z a -t7z -mhe=on -p"$CODE" "beta-out/Capri-windows-beta.7z" $files > /dev/null
           else
             tar -cf beta.tar $files
