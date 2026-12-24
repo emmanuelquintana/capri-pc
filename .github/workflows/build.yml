@@ -18,6 +18,14 @@ on:
         description: 'Guardar los instaladores CIFRADOS con el secreto CAPRI_BETA_CODE (nunca sin cifrar: este repo es público). Apagado = solo comprobar que compila'
         type: boolean
         default: false
+      sonda:
+        description: 'Solo pruebas: abrir Capri en el runner de Windows y contar cómo es su ventana (estilos y capturas)'
+        type: boolean
+        default: false
+      sonda_forzar:
+        description: 'Con la sonda: obligar al vigilante a creer que la ventana tiene marco (prueba su reparación)'
+        type: boolean
+        default: false
       msix_prueba:
         description: 'Firmar también una copia MSIX temporal para probarla en una PC (nunca se publica)'
         type: boolean
@@ -127,6 +135,26 @@ jobs:
         env:
           # (1.14.0) las compilaciones de prueba (sin publicar) ven también las skins de prueba de la tienda
           CAPRI_PRUEBA: ${{ !inputs.publicar && '1' || '' }}
+
+      - name: Traer el guion de la sonda
+        if: matrix.name == 'windows' && inputs.sonda
+        uses: actions/checkout@v4
+        with:
+          path: capri-pc-src
+          persist-credentials: false
+
+      - name: Sonda de la ventana (solo Windows, solo pruebas)
+        if: matrix.name == 'windows' && inputs.sonda
+        shell: pwsh
+        run: ./capri-pc-src/tools/sonda-ventana.ps1 'src-tauri/target/release/capri.exe' 'sonda-out' '${{ inputs.sonda_forzar && 'forzar' || '' }}'
+
+      - name: Guardar las capturas de la sonda
+        if: matrix.name == 'windows' && inputs.sonda
+        uses: actions/upload-artifact@v4
+        with:
+          name: sonda-ventana
+          path: sonda-out/*.png
+          retention-days: 3
 
       - name: Preparar paquete MSIX (Windows)
         if: matrix.name == 'windows'
