@@ -4,7 +4,7 @@ param([string]$Exe, [string]$Out, [string]$Forzar = '')
 $ErrorActionPreference = 'Continue'
 New-Item -ItemType Directory -Force -Path $Out | Out-Null
 Add-Type -TypeDefinition @"
-using System; using System.Text; using System.Collections.Generic; using System.Runtime.InteropServices;
+using System; using System.Text; using System.Runtime.InteropServices;
 public static class W {
   public delegate bool EP(IntPtr h, IntPtr l);
   [DllImport("user32")] public static extern bool EnumWindows(EP p, IntPtr l);
@@ -20,9 +20,9 @@ public static class W {
   [DllImport("user32")] public static extern bool SetProcessDPIAware();
   [StructLayout(LayoutKind.Sequential)] public struct R { public int l, t, r, b; }
   [StructLayout(LayoutKind.Sequential)] public struct POINT { public int x, y; }
-  public static List<IntPtr> Of(uint pid) {
-    var L = new List<IntPtr>();
-    EnumWindows((h, _) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) L.Add(h); return true; }, IntPtr.Zero);
+  public static IntPtr[] Of(uint pid) {
+    IntPtr[] L = new IntPtr[0];
+    EnumWindows((h, _) => { uint p; GetWindowThreadProcessId(h, out p); if (p == pid) { Array.Resize(ref L, L.Length + 1); L[L.Length - 1] = h; } return true; }, IntPtr.Zero);
     return L;
   }
 }
