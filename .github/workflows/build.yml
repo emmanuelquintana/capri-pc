@@ -27,12 +27,51 @@ on:
         type: boolean
         default: false
 
+      msix_de_corrida:
+        description: 'Número de una corrida con guardar y msix_tienda: saca Capri.msix de su paquete cifrado y lo deja SIN código ni zip como borrador de release (solo lo ve quien tiene permiso de escritura en el repo). No compila nada'
+        type: string
+        default: ''
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  msix-borrador:
+    if: inputs.msix_de_corrida != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Sacar Capri.msix del paquete cifrado y dejarlo como borrador
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODE: ${{ secrets.CAPRI_BETA_CODE }}
+          RUN_ID: ${{ inputs.msix_de_corrida }}
+          IDENTITY: ${{ vars.MSIX_IDENTITY_NAME || secrets.MSIX_IDENTITY_NAME || 'NexusSoft.Capri-Compaeravirtual' }}
+        run: |
+          set -euo pipefail
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::El número de corrida debe ser solo dígitos"; exit 1; }
+          [ -n "$CODE" ] || { echo "::error::Falta CAPRI_BETA_CODE"; exit 1; }
+          sudo apt-get update -q && sudo apt-get install -y -q p7zip-full
+          gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n Capri-windows-beta-cifrado -D dl
+          7z x -y -p"$CODE" -oout dl/Capri-windows-beta.7z > /dev/null
+          test -f out/Capri.msix || { echo "::error::Esa corrida no trae Capri.msix (¿se lanzó con msix_tienda?)"; exit 1; }
+          unzip -p out/Capri.msix AppxManifest.xml > manifest.xml
+          ver=$(grep -oE '<Identity [^>]*' manifest.xml | grep -oE 'Version="[^"]*"' | head -1)
+          name=$(grep -oE '<Identity [^>]*' manifest.xml | grep -oE ' Name="[^"]*"' | head -1)
+          echo "Identidad: $name  $ver"
+          [ "$name" = " Name=\"$IDENTITY\"" ] || { echo "::error::La identidad no coincide con la de la tienda"; exit 1; }
+          v=${ver#Version=\"}; v=${v%\"}
+          tag="tienda-$v-borrador"
+          gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y 2>/dev/null || true
+          gh release create "$tag" out/Capri.msix -R "$GITHUB_REPOSITORY" --draft --title "Paquete de Microsoft Store $v (borrador, no es una versión)" --notes "Solo para subir a Partner Center. Sin firmar: la Store lo firma."
+          echo "Borrador creado: $tag ($v)" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum out/Capri.msix | tee -a "$GITHUB_STEP_SUMMARY"
+
   build:
+    if: inputs.msix_de_corrida == ''
     strategy:
       fail-fast: false
       matrix:
