@@ -190,7 +190,8 @@ jobs:
           v=${ver#Version=\"}; v=${v%\"}
           tag="tienda-$v-borrador"
           gh release delete "$tag" -R "$GITHUB_REPOSITORY" -y 2>/dev/null || true
-          gh release create "$tag" out/Capri.msix -R "$GITHUB_REPOSITORY" --draft --title "Paquete de Microsoft Store $v (borrador, no es una versión)" --notes "Solo para subir a Partner Center. Sin firmar: la Store lo firma."
+          cp out/Capri.msix "out/Capri-${v%.0}-tienda.msix"
+          gh release create "$tag" "out/Capri-${v%.0}-tienda.msix" -R "$GITHUB_REPOSITORY" --draft --title "Paquete de Microsoft Store $v (borrador, no es una versión)" --notes "Solo para subir a Partner Center. Sin firmar: la Store lo firma."
           echo "Borrador creado: $tag ($v)" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ inputs.con_instaladores }}" = true ]; then
             gh run download "$RUN_ID" -R "$GITHUB_REPOSITORY" -n Capri-mac-beta-cifrado -D dl-mac
