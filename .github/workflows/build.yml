@@ -127,6 +127,9 @@ jobs:
         env:
           # (1.14.0) las compilaciones de prueba (sin publicar) ven también las skins de prueba de la tienda
           CAPRI_PRUEBA: ${{ !inputs.publicar && '1' || '' }}
+          # (1.18) «acceso maestro» de las betas: solo el instalador que se guarda cifrado para Emma (guardar, sin publicar) sale con todo
+          # abierto desde el inicio (master.js en Capri-Desktop). El publicado y las compilaciones solo de comprobar no lo llevan.
+          CAPRI_BETA: ${{ (inputs.guardar && !inputs.publicar) && '1' || '' }}
 
       - name: Preparar paquete MSIX (Windows)
         if: matrix.name == 'windows'
