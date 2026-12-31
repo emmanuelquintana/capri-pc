@@ -16,6 +16,10 @@ on:
         description: 'Instalar un micrófono virtual (VB-Cable)'
         type: boolean
         default: true
+      permitir:
+        description: 'Activar «Permitir que las apps de escritorio usen el micrófono» antes de abrir (en el runner viene apagado: sale «Access is denied»)'
+        type: boolean
+        default: false
       rama:
         description: 'Si se da, compila esa rama de Capri-Desktop y prueba ESA en vez de la publicada'
         default: ''
@@ -85,6 +89,19 @@ jobs:
           if ($v) { gh release download $v -R emmanuelquintana/capri-pc -p '*x64-setup.exe' -D desde }
           else { gh release download -R emmanuelquintana/capri-pc -p '*x64-setup.exe' -D desde }
           Get-ChildItem desde
+
+      - name: Permitir el micrófono a las apps de escritorio
+        if: ${{ inputs.permitir }}
+        shell: pwsh
+        run: |
+          foreach ($root in 'HKCU:', 'HKLM:') {
+            foreach ($k in 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone', 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged') {
+              New-Item -Path "$root\$k" -Force | Out-Null
+              Set-ItemProperty -Path "$root\$k" -Name Value -Value Allow
+            }
+          }
+          Restart-Service Audiosrv -Force -ErrorAction SilentlyContinue
+          Start-Sleep 3
 
       - name: Instalar, encender «Oye Capri» y mirar el registro
         shell: pwsh
