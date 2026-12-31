@@ -4,6 +4,9 @@
 name: Prueba del micrófono en Windows
 
 on:
+  push:
+    branches: ['claude/project-thread-gfq8h6']
+    paths: ['.github/workflows/prueba-microfono-windows.yml']
   workflow_dispatch:
     inputs:
       version:
@@ -32,7 +35,7 @@ jobs:
           Get-PnpDevice -Class AudioEndpoint, MEDIA -ErrorAction SilentlyContinue | Format-Table Status, Class, FriendlyName -AutoSize | Out-String -Width 200
 
       - name: Micrófono virtual (VB-Cable)
-        if: ${{ inputs.virtual }}
+        if: ${{ inputs.virtual || github.event_name == 'push' }}
         continue-on-error: true
         shell: pwsh
         run: |
