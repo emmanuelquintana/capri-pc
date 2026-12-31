@@ -107,6 +107,9 @@ jobs:
           Write-Host "Capri sigue abierta: $(-not $p.HasExited)"
           Write-Host '== carpeta de oídos'
           Get-ChildItem "$dir\ears" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 -and -not $_.PSIsContainer } | Select -First 30 FullName, Length | Format-Table -AutoSize | Out-String -Width 200
+          Write-Host '== config.json (lo que hay al final)'
+          Get-Content "$dir\config.json" -Raw -ErrorAction SilentlyContinue
+          Get-ChildItem $dir | Select Name, Length | Format-Table -AutoSize | Out-String -Width 200
           Write-Host '== capri.log'
           Get-Content "$dir\capri.log" -ErrorAction SilentlyContinue
           Write-Host '== arranque.txt'
