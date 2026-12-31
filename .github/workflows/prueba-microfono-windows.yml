@@ -106,7 +106,11 @@ jobs:
           Start-Sleep 25
           Write-Host "Capri sigue abierta: $(-not $p.HasExited)"
           Write-Host '== carpeta de oídos'
-          Get-ChildItem "$dir\ears" -Recurse -ErrorAction SilentlyContinue | Where-Object { $_.Length -gt 0 -and -not $_.PSIsContainer } | Select -First 30 FullName, Length | Format-Table -AutoSize | Out-String -Width 200
+          Get-ChildItem "$dir\ears" -Recurse -Force -ErrorAction SilentlyContinue | Select -First 40 FullName, Length | Format-Table -AutoSize | Out-String -Width 200
+          Write-Host '== conexiones de capri.exe'
+          Get-NetTCPConnection -OwningProcess (Get-Process capri).Id -ErrorAction SilentlyContinue | Group-Object State | Select Name, Count | Format-Table | Out-String
+          Write-Host '== internet desde el runner'
+          foreach ($u in 'https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip','https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-win64-0.3.45.zip') { curl.exe -sIL --max-time 20 $u | Select-String 'HTTP/|content-length' }
           Write-Host '== config.json (lo que hay al final)'
           Get-Content "$dir\config.json" -Raw -ErrorAction SilentlyContinue
           Get-ChildItem $dir | Select Name, Length | Format-Table -AutoSize | Out-String -Width 200
