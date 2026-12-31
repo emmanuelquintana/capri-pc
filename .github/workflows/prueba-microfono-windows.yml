@@ -1,0 +1,139 @@
+# Prueba del micrófono en un Windows limpio: instala una versión publicada, enciende «Oye Capri» y lee capri.log.
+# Con `virtual` intenta instalar un micrófono virtual (VB-Cable) para que haya una entrada de audio; sin ella el runner no trae ninguna,
+# que es justo el caso «no aparece el micrófono». Todo sale en el registro del trabajo (no hace falta bajar artefactos).
+name: Prueba del micrófono en Windows
+
+on:
+  push:
+    branches: ['claude/project-thread-gfq8h6']
+    paths: ['.github/workflows/prueba-microfono-windows.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión publicada que se instala (vacío = la última)'
+        default: ''
+      virtual:
+        description: 'Instalar un micrófono virtual (VB-Cable)'
+        type: boolean
+        default: true
+      permitir:
+        description: 'Activar «Permitir que las apps de escritorio usen el micrófono» antes de abrir (en el runner viene apagado: sale «Access is denied»)'
+        type: boolean
+        default: false
+      rama:
+        description: 'Si se da, compila esa rama de Capri-Desktop y prueba ESA en vez de la publicada'
+        default: ''
+
+jobs:
+  microfono:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Audio de este equipo (antes)
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-Service Audiosrv, AudioEndpointBuilder -ErrorAction SilentlyContinue | Format-Table Name, Status, StartType
+          Get-PnpDevice -Class AudioEndpoint, MEDIA -ErrorAction SilentlyContinue | Format-Table Status, Class, FriendlyName -AutoSize | Out-String -Width 200
+
+      - name: Micrófono virtual (VB-Cable)
+        if: ${{ inputs.virtual || github.event_name == 'push' }}
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Set-Service Audiosrv -StartupType Automatic -ErrorAction SilentlyContinue
+          Start-Service Audiosrv -ErrorAction SilentlyContinue
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile vb.zip
+          Expand-Archive vb.zip vb
+          # el controlador va firmado por VB-Audio: se confía en su certificado antes de instalarlo
+          $sig = Get-AuthenticodeSignature (Get-ChildItem vb -Recurse -Filter '*.cat' | Select -First 1).FullName
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store 'TrustedPublisher', 'LocalMachine'
+          $store.Open('ReadWrite'); $store.Add($sig.SignerCertificate); $store.Close()
+          $setup = (Get-ChildItem vb -Recurse -Filter 'VBCABLE_Setup_x64.exe' | Select -First 1).FullName
+          Start-Process $setup -ArgumentList '-i', '-h' -Wait
+          Start-Sleep 10
+          Restart-Service Audiosrv -Force -ErrorAction SilentlyContinue
+          Start-Sleep 5
+          Get-PnpDevice -Class AudioEndpoint, MEDIA -ErrorAction SilentlyContinue | Format-Table Status, Class, FriendlyName -AutoSize | Out-String -Width 200
+
+      - name: Compilar la rama pedida
+        if: ${{ inputs.rama != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          path: fuente
+      - uses: actions/setup-node@v4
+        if: ${{ inputs.rama != '' }}
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ inputs.rama != '' }}
+      - name: Compilar el instalador
+        if: ${{ inputs.rama != '' }}
+        shell: pwsh
+        working-directory: fuente
+        run: |
+          npx --yes @tauri-apps/cli@2 build
+          New-Item -ItemType Directory -Force ..\desde | Out-Null
+          Copy-Item src-tauri\target\release\bundle\nsis\*.exe ..\desde\
+
+      - name: Bajar la versión publicada
+        if: ${{ inputs.rama == '' }}
+        shell: pwsh
+        run: |
+          $v = '${{ inputs.version }}'
+          if ($v) { gh release download $v -R emmanuelquintana/capri-pc -p '*x64-setup.exe' -D desde }
+          else { gh release download -R emmanuelquintana/capri-pc -p '*x64-setup.exe' -D desde }
+          Get-ChildItem desde
+
+      - name: Permitir el micrófono a las apps de escritorio
+        if: ${{ inputs.permitir }}
+        shell: pwsh
+        run: |
+          foreach ($root in 'HKCU:', 'HKLM:') {
+            foreach ($k in 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone', 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged') {
+              New-Item -Path "$root\$k" -Force | Out-Null
+              Set-ItemProperty -Path "$root\$k" -Name Value -Value Allow
+            }
+          }
+          Restart-Service Audiosrv -Force -ErrorAction SilentlyContinue
+          Start-Sleep 3
+
+      - name: Instalar, encender «Oye Capri» y mirar el registro
+        shell: pwsh
+        run: |
+          $i = (Get-ChildItem desde\*.exe)[0].FullName
+          Start-Process $i -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Capri\capri.exe"
+          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA","$env:ProgramFiles" -Recurse -Filter capri.exe -ErrorAction SilentlyContinue | Select -First 1).FullName }
+          Write-Host "capri.exe: $exe"
+          $dir = "$env:APPDATA\Capri"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          '{"ears":true,"lang":"es","firstRunDone":true}' | Out-File "$dir\config.json" -Encoding utf8 -NoNewline
+          $p = Start-Process $exe -PassThru
+          # baja su biblioteca (Vosk) y su modelo, y luego abre el micrófono
+          foreach ($t in 1..24) {
+            Start-Sleep 10
+            if (Test-Path "$dir\ears\es\.ok") { Write-Host "modelo listo a los $($t*10) s"; break }
+          }
+          Start-Sleep 25
+          Write-Host "Capri sigue abierta: $(-not $p.HasExited)"
+          Write-Host '== carpeta de oídos'
+          Get-ChildItem "$dir\ears" -Recurse -Force -ErrorAction SilentlyContinue | Select -First 40 FullName, Length | Format-Table -AutoSize | Out-String -Width 200
+          Write-Host '== conexiones de capri.exe'
+          Get-NetTCPConnection -OwningProcess (Get-Process capri).Id -ErrorAction SilentlyContinue | Group-Object State | Select Name, Count | Format-Table | Out-String
+          Write-Host '== internet desde el runner'
+          foreach ($u in 'https://alphacephei.com/vosk/models/vosk-model-small-es-0.42.zip','https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-win64-0.3.45.zip') { curl.exe -sIL --max-time 20 $u | Select-String 'HTTP/|content-length' }
+          Write-Host '== config.json (lo que hay al final)'
+          Get-Content "$dir\config.json" -Raw -ErrorAction SilentlyContinue
+          Get-ChildItem $dir | Select Name, Length | Format-Table -AutoSize | Out-String -Width 200
+          Write-Host '== capri.log'
+          Get-Content "$dir\capri.log" -ErrorAction SilentlyContinue
+          Write-Host '== arranque.txt'
+          Get-Content "$dir\arranque.txt" -Tail 40 -ErrorAction SilentlyContinue
+          Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Level=2; StartTime=(Get-Date).AddMinutes(-15)} -ErrorAction SilentlyContinue | Select TimeCreated, ProviderName, Message | Format-List | Out-String -Width 200
