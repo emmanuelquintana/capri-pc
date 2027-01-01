@@ -1,0 +1,105 @@
+# Prueba de pantallas en un Windows limpio: instala Capri (una versión publicada o una rama de Capri-Desktop compilada),
+# la abre, va a Ajustes con Ctrl+8 y saca una captura de pantalla. La captura sale en el registro del trabajo como texto
+# base64 (líneas «PNG64 …»), porque los artefactos no se pueden bajar desde los hilos.
+name: Prueba de Ajustes en Windows
+
+on:
+  push:
+    branches: ['claude/project-thread-cof1gv']
+    paths: ['.github/workflows/prueba-ajustes-windows.yml']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Versión publicada que se instala (vacío = la última). Se ignora si se da rama'
+        default: ''
+      rama:
+        description: 'Si se da, compila esa rama de Capri-Desktop y prueba ESA'
+        default: ''
+      atajos:
+        description: 'Atajos de teclado a probar, separados por coma (Ctrl+8 = Ajustes)'
+        default: '^8'
+
+jobs:
+  pantallas:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Compilar la rama pedida
+        if: ${{ inputs.rama != '' }}
+        uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          path: fuente
+      - uses: actions/setup-node@v4
+        if: ${{ inputs.rama != '' }}
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+        if: ${{ inputs.rama != '' }}
+      - name: Compilar el instalador
+        if: ${{ inputs.rama != '' }}
+        shell: pwsh
+        working-directory: fuente
+        run: |
+          npx --yes @tauri-apps/cli@2 build
+          New-Item -ItemType Directory -Force ..\desde | Out-Null
+          Copy-Item src-tauri\target\release\bundle\nsis\*.exe ..\desde\
+      - name: Bajar la versión publicada
+        if: ${{ inputs.rama == '' }}
+        shell: pwsh
+        run: |
+          $v = '${{ inputs.version }}'
+          if ($v) { gh release download $v -R emmanuelquintana/capri-pc -p '*x64-setup.exe' -D desde }
+          else { gh release download -R emmanuelquintana/capri-pc -p '*x64-setup.exe' -D desde }
+          Get-ChildItem desde
+
+      - name: Instalar, abrir y sacar capturas
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          Add-Type @"
+          using System; using System.Runtime.InteropServices;
+          public class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }
+          "@
+          $i = (Get-ChildItem desde\*.exe)[0].FullName
+          Write-Host "instalador: $i"
+          Start-Process $i -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Capri\capri.exe"
+          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA","$env:ProgramFiles" -Recurse -Filter capri.exe -ErrorAction SilentlyContinue | Select -First 1).FullName }
+          Write-Host "capri.exe: $exe"
+          $dir = "$env:APPDATA\Capri"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          '{"lang":"es","langSetting":"es","firstRunDone":true,"xmasAsked":true,"sizeAsked":true,"keysGuideSeen":true,"perfAutoUltra":1,"tourSeen":"1.18.0","recSeen":"1.18","ears2Migrated":true}' | Out-File "$dir\config.json" -Encoding utf8 -NoNewline
+          $p = Start-Process $exe -PassThru
+          Start-Sleep 40
+          Write-Host "Capri abierta: $(-not $p.HasExited)"
+          Get-Process capri, msedgewebview2 -ErrorAction SilentlyContinue | Select Name, Id, MainWindowTitle | Format-Table | Out-String
+          $shot = {
+            param($name)
+            $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+            $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+            [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+            $f = "$env:TEMP\$name.png"; $bmp.Save($f, [System.Drawing.Imaging.ImageFormat]::Png)
+            $b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f))
+            Write-Host "PNG64-BEGIN $name $($b.Width)x$($b.Height) $($b64.Length)"
+            for ($k = 0; $k -lt $b64.Length; $k += 4000) { Write-Host ("PNG64 " + $b64.Substring($k, [Math]::Min(4000, $b64.Length - $k))) }
+            Write-Host "PNG64-END $name"
+          }
+          $w = (Get-Process capri | Where-Object { $_.MainWindowHandle -ne 0 } | Select -First 1)
+          if ($w) { [W]::ShowWindow($w.MainWindowHandle, 3) | Out-Null; [W]::SetForegroundWindow($w.MainWindowHandle) | Out-Null } else { Write-Host 'sin ventana principal' }
+          Start-Sleep 4
+          & $shot 'inicio'
+          $n = 0
+          foreach ($keys in '${{ inputs.atajos }}'.Split(',')) {
+            $n++
+            [System.Windows.Forms.SendKeys]::SendWait($keys.Trim())
+            Start-Sleep 4
+            & $shot "atajo$n"
+          }
+          Write-Host '== capri.log'
+          Get-Content "$dir\capri.log" -ErrorAction SilentlyContinue | Select -Last 40
+          Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
