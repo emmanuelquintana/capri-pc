@@ -15,9 +15,9 @@ on:
       rama:
         description: 'Si se da, compila esa rama de Capri-Desktop y prueba ESA'
         default: ''
-      atajos:
-        description: 'Atajos de teclado a probar, separados por coma (Ctrl+8 = Ajustes)'
-        default: '^8'
+      clics:
+        description: 'Clics (x,y) separados por punto y coma, con captura después de cada uno. Pantalla de 1024x768, ventana maximizada'
+        default: '450,430;790,438;120,523'
 
 jobs:
   pantallas:
@@ -63,7 +63,7 @@ jobs:
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           Add-Type @"
           using System; using System.Runtime.InteropServices;
-          public class W { [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }
+          public class W { [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y); [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint dx, uint dy, uint d, UIntPtr e); [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h); [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int c); }
           "@
           $i = (Get-ChildItem desde\*.exe)[0].FullName
           Write-Host "instalador: $i"
@@ -94,11 +94,14 @@ jobs:
           Start-Sleep 4
           & $shot 'inicio'
           $n = 0
-          foreach ($keys in '${{ inputs.atajos }}'.Split(',')) {
+          foreach ($c in '${{ inputs.clics }}'.Split(';')) {
             $n++
-            [System.Windows.Forms.SendKeys]::SendWait($keys.Trim())
+            $xy = $c.Split(',')
+            [W]::SetCursorPos([int]$xy[0], [int]$xy[1]) | Out-Null
+            Start-Sleep -Milliseconds 500
+            [W]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); [W]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
             Start-Sleep 4
-            & $shot "atajo$n"
+            & $shot "clic$n"
           }
           Write-Host '== capri.log'
           Get-Content "$dir\capri.log" -ErrorAction SilentlyContinue | Select -Last 40
