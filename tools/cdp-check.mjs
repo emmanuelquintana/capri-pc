@@ -57,29 +57,36 @@ for (const tab of tabs) {
   await sleep(1200);
   const r = await ev(`(() => { const p = document.getElementById('${tab}'); if (!p) return {missing:true};
     const b = p.getBoundingClientRect(); const cs = getComputedStyle(p);
-    return { on: p.classList.contains('is-on'), h: Math.round(b.height), w: Math.round(b.width), shown: cs.display !== 'none' && cs.visibility !== 'hidden', text: (p.innerText || '').trim().length, kids: p.querySelectorAll('*').length } })()`);
+    return { on: p.classList.contains('is-on'), h: Math.round(b.height), w: Math.round(b.width), shown: cs.display !== 'none' && cs.visibility !== 'hidden', text: (p.innerText || '').trim().length, kids: p.querySelectorAll('*').length, frames: p.querySelectorAll('iframe').length } })()`);
   if (r.missing) { check(false, `página «${tab}»: no existe su sección`); continue; }
   // el chat y el inicio son gráficos: basta con que sean visibles y con hijos; el resto debe traer texto
-  check(r.on && r.shown && r.h > 80 && r.w > 200 && r.kids > 3, `página «${tab}» visible (${r.w}x${r.h}, ${r.kids} elementos)`);
+  check(r.on && r.shown && r.h > 80 && r.w > 200 && (r.kids > 3 || r.frames > 0), `página «${tab}» visible (${r.w}x${r.h}, ${r.kids} elementos)`);
   if (!['chat', 'home', 'style', 'games'].includes(tab)) check(r.text > 20, `página «${tab}» trae texto (${r.text} letras)`);
 }
 
 // 2. el estado de los oídos contesta siempre, y rápido
 const call = (m, a) => `window.__TAURI_INTERNALS__.invoke('bridge', { method: '${m}', args: ${JSON.stringify(a)} })`;
+// diagnóstico: qué llamadas contestan (para distinguir «se congeló lo de los oídos» de «la llamada nunca llega»)
+for (const [m, a] of [['meeting:take', null], ['ears:devices', null], ['ears:state', null]]) {
+  const t0 = Date.now();
+  const r = await ev(call(m, a), 6000).then(() => 'contesta', (e) => 'SIN RESPUESTA ' + String(e.message).slice(0, 80));
+  console.log(`diagnóstico ${m}: ${r} (${Date.now() - t0} ms)`);
+}
 let slowest = 0;
 for (let i = 0; i < 15; i++) {
   const t0 = Date.now();
-  try { await ev(call('ears:state', null), 8000); } catch (e) { check(false, 'ears:state no contestó en 8 s (¿candado?)'); break; }
+  try { await ev(call('ears:state', null), 8000); } catch (e) { check(false, 'ears:state no contestó en 8 s (¿candado?)'); slowest = 99999; break; }
   slowest = Math.max(slowest, Date.now() - t0); await sleep(300);
 }
 check(slowest < 3000, `el estado de los oídos contesta (lo más lento: ${slowest} ms)`);
 try { await ev(call('ears:devices', null), 10000); check(true, 'la lista de micrófonos contesta'); } catch { check(false, 'la lista de micrófonos no contestó en 10 s'); }
 
 // 3. encender «Oye Capri»: pedido → escuchando (o un motivo dicho)
-await ev(call('ears:set', { on: true, lang: 'es' }), 15000);
+try { await ev(call('ears:set', { on: true, lang: 'es' }), 15000); } catch { check(false, 'ears:set no contestó en 15 s'); }
 let st = {}; let listening = false;
 for (let i = 0; i < 150; i++) { // hasta 5 min: baja su modelo la primera vez
   st = await ev(call('ears:state', null), 8000).catch(() => ({}));
+  if (i === 0 && !st.status && !st.on) console.log('(ears:state sin datos en el primer intento)');
   if (st.status === 'listening' || st.status === 'escuchando') { listening = true; break; }
   if (i > 20 && (st.error || st.micError) && !st.busy) break;
   await sleep(2000);
