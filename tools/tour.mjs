@@ -100,7 +100,7 @@ const CHECK = `(() => {
 })()`;
 
 const results = [];
-const FRAMES = `(() => [...document.querySelectorAll('.page.is-on iframe')].map((f) => { let d = null; try { d = f.contentDocument; } catch (e) {} return { src: (f.getAttribute('src') || '').slice(0, 60), ready: d ? d.readyState : 'sin acceso', body: d && d.body ? d.body.innerText.trim().length : -1, html: d && d.body ? d.body.innerHTML.length : -1, h: Math.round(f.getBoundingClientRect().height) }; }))()`;
+const FRAMES = `(async () => Promise.all([...document.querySelectorAll('.page.is-on iframe')].map(async (f) => { let d = null; try { d = f.contentDocument; } catch (e) {} const u = f.getAttribute('src') || ''; let net = 'sin src'; if (u) { try { const r = await fetch(u); const tx = await r.text(); net = r.status + ' ' + (r.headers.get('content-type') || '') + ' ' + tx.length + ' «' + tx.slice(0, 50).replace(/\\s+/g, ' ') + '»'; } catch (e) { net = 'fetch falló: ' + e.message; } } return { loc: d && d.location ? d.location.href.slice(0, 70) : '?', net, src: (f.getAttribute('src') || '').slice(0, 60), ready: d ? d.readyState : 'sin acceso', body: d && d.body ? d.body.innerText.trim().length : -1, html: d && d.body ? d.body.innerHTML.length : -1, h: Math.round(f.getBoundingClientRect().height) }; })))()`;
 async function review(name, { needsText = true } = {}) {
   where = name;
   const started = Date.now();
