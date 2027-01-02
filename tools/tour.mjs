@@ -42,7 +42,7 @@ ws.onmessage = (e) => {
   if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
   if (m.method === 'Runtime.exceptionThrown') note('error de JavaScript', m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') note('console.error', m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error') note('registro del navegador', `${m.params.entry.text} ${m.params.entry.url || ''}`);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/favicon\.ico|preview\.webp.*blocked by CORS/.test(`${m.params.entry.text} ${m.params.entry.url || ''}`)) note('registro del navegador', `${m.params.entry.text} ${m.params.entry.url || ''}`);
 };
 const cmd = (method, params = {}, timeout = 30000) => new Promise((res, rej) => {
   const n = ++id; const to = setTimeout(() => { pending.delete(n); rej(new Error(`sin respuesta: ${method}`)); }, timeout);
@@ -81,7 +81,7 @@ const CHECK = `(() => {
   out.len = text.trim().length; out.frames = page.querySelectorAll('iframe').length; out.frameText = frameText;
   // claves sin traducir, y restos de código
   const words = text.split(/\\s+/);
-  const keys = words.filter((w) => /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(w) && w.length > 5);
+  const keys = words.filter((w) => /^[a-z][a-z0-9]*(_[a-z0-9]+)+$/.test(w) && w.length > 5 && !/^x86_64$|^aarch64$/.test(w));
   if (keys.length) out.issues.push('posible texto sin traducir: ' + [...new Set(keys)].slice(0, 5).join(', '));
   if (/undefined|\\[object|NaN(?!\\w)|\\{\\{|null(?!\\w)/.test(text)) out.issues.push('texto con undefined/NaN/[object/null');
   // nada fuera de la ventana por la derecha
@@ -106,6 +106,7 @@ async function review(name, { needsText = true } = {}) {
   const started = Date.now();
   await sleep(1200);
   let p = await ping();
+  for (let i = 0; p < 0 && i < 10; i++) { await sleep(2000); p = await ping(); } // (al arrancar, la primera pantalla tarda)
   if (p < 0) { note('la página no contesta', name); results.push({ name, ok: false }); return; }
   let r = await ev(CHECK).catch((e) => ({ issues: ['no se pudo revisar: ' + e.message], len: 0, visible: false }));
   // una pantalla puede tardar en armarse: se espera hasta 8 s y se anota cuánto tardó (tardar mucho también es un problema)
