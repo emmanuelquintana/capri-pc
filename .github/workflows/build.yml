@@ -245,6 +245,14 @@ jobs:
           echo "Pruebas: $total, fallaron: $bad"
           if [ -n "$failed" ]; then echo "::error::Archivos de pruebas con fallas:$failed"; exit 1; fi
 
+  pruebas-rust:
+    if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
+    uses: ./.github/workflows/pruebas-rust.yml
+    with:
+      rama: ${{ inputs.rama }}
+    secrets:
+      CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+
   build:
     if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
     strategy:
@@ -484,7 +492,7 @@ jobs:
   # Si las trae, la compilación falla y no se puede publicar.
   verificar:
     if: inputs.publicar
-    needs: [build, pruebas]
+    needs: [build, pruebas, pruebas-rust]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -508,7 +516,7 @@ jobs:
   # crea el release con las novedades de esa versión del CHANGELOG.
   release:
     if: inputs.publicar
-    needs: [build, verificar, pruebas]
+    needs: [build, verificar, pruebas, pruebas-rust]
     runs-on: ubuntu-latest
     # Los secretos de la firma (CAPRI_UPDATE_SIGNING_KEY y su contraseña) se guardan en este «environment» y solo se ven aquí:
     # en Settings › Environments › capri-pc se puede limitar a la rama main y pedir tu aprobación antes de cada release.
