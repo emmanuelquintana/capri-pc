@@ -114,6 +114,7 @@ async function dismissDialogs(name) {
     await sleep(400);
   }
 }
+let firstScreen = true; // (el primer arranque tras instalar puede tardar más: se tolera hasta 25 s y se anota cuánto)
 async function review(name, { needsText = true } = {}) {
   where = name;
   const started = Date.now();
@@ -124,7 +125,7 @@ async function review(name, { needsText = true } = {}) {
   if (p < 0) { note('la página no contesta', name); results.push({ name, ok: false }); return; }
   let r = await ev(CHECK).catch((e) => ({ issues: ['no se pudo revisar: ' + e.message], len: 0, visible: false }));
   // una pantalla puede tardar en armarse: se espera hasta 8 s y se anota cuánto tardó (tardar mucho también es un problema)
-  while (needsText && r.visible !== undefined && (r.len < 15 && r.frameText < 15 || !r.visible) && Date.now() - started < 9000) {
+  while (needsText && r.visible !== undefined && (r.len < 15 && r.frameText < 15 || !r.visible) && Date.now() - started < (firstScreen ? 30000 : 9000)) {
     await sleep(600); r = await ev(CHECK).catch(() => r);
   }
   const took = Date.now() - started;
@@ -133,8 +134,10 @@ async function review(name, { needsText = true } = {}) {
   if (needsText && r.len < 15 && r.frameText < 15) {
     fails.push('sin texto (' + r.len + ' letras) tras ' + Math.round(took / 1000) + ' s; marcos: ' + JSON.stringify(await ev(FRAMES).catch(() => [])));
   }
-  if (took > 4500 && !fails.length) fails.push('tardó ' + Math.round(took / 1000) + ' s en mostrarse');
+  if (took > (firstScreen ? 25000 : 4500) && !fails.length) fails.push('tardó ' + Math.round(took / 1000) + ' s en mostrarse');
   await shot(name);
+  if (firstScreen && took > 4500) console.log(`   (primer arranque: la primera pantalla tardó ${Math.round(took / 1000)} s)`);
+  firstScreen = false;
   for (const f of fails) note('pantalla', f);
   results.push({ name, ok: fails.length === 0, len: r.len, ping: p });
   console.log(`${fails.length ? 'FALLA' : 'OK   '} ${name} (${r.box?.join('x')}, ${r.len} letras, ${r.frames} marcos, ${took} ms)${fails.length ? ' -> ' + fails.join(' ; ') : ''}`);
