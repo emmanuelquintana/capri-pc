@@ -7,16 +7,29 @@ const PORT = 9222;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const wantMic = process.argv.includes('--mic');
 
+async function probe(wsUrl) {
+  const w = new WebSocket(wsUrl);
+  try {
+    await new Promise((res, rej) => { w.onopen = res; w.onerror = () => rej(new Error('ws')); });
+    return await new Promise((res) => {
+      const to = setTimeout(() => res(0), 5000);
+      w.onmessage = (e) => { clearTimeout(to); try { res(JSON.parse(e.data).result?.result?.value || 0); } catch { res(0); } };
+      w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: "document.querySelectorAll('.tab[data-tab]').length", returnByValue: true } }));
+    });
+  } catch { return 0; } finally { try { w.close(); } catch {} }
+}
 async function target() {
+  let last = [];
   for (let i = 0; i < 90; i++) {
     try {
-      const list = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json();
-      const t = list.find((x) => x.type === 'page' && /index\.html|tauri|localhost/i.test(x.url) && !/overlay/i.test(x.url)) || list.find((x) => x.type === 'page');
-      if (t) return t;
+      const list = (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).filter((x) => x.type === 'page');
+      last = list.map((x) => `${x.type} ${x.url.slice(0, 60)}`);
+      for (const x of list) if (await probe(x.webSocketDebuggerUrl) > 3) return x;
     } catch {}
     await sleep(2000);
   }
-  throw new Error('No encontré la ventana de Capri por el puerto de depuración (¿no abrió?)');
+  console.log('páginas vistas:', JSON.stringify(last));
+  throw new Error('No encontré la ventana de Capri con su menú por el puerto de depuración');
 }
 
 const t = await target();
@@ -52,7 +65,7 @@ for (const tab of tabs) {
 }
 
 // 2. el estado de los oídos contesta siempre, y rápido
-const call = (m, a) => `window.__TAURI__.core.invoke('bridge', { method: '${m}', args: ${JSON.stringify(a)} })`;
+const call = (m, a) => `window.__TAURI_INTERNALS__.invoke('bridge', { method: '${m}', args: ${JSON.stringify(a)} })`;
 let slowest = 0;
 for (let i = 0; i < 15; i++) {
   const t0 = Date.now();
