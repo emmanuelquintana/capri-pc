@@ -291,6 +291,16 @@ jobs:
     secrets:
       CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
 
+  recorrido:
+    # (1.18.3) la app instalada, pantalla por pantalla y en varias situaciones (tools/tour.mjs): el release lo espera
+    needs: fuente
+    if: inputs.publicar && inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
+    uses: ./.github/workflows/prueba-recorrido-windows.yml
+    with:
+      rama: ${{ needs.fuente.outputs.sha }}
+    secrets:
+      CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+
   build:
     needs: fuente
     if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
@@ -393,6 +403,33 @@ jobs:
           # (1.14.0) las compilaciones de prueba (sin publicar) ven también las skins de prueba de la tienda
           CAPRI_PRUEBA: ${{ !inputs.publicar && !inputs.msix_tienda && '1' || '' }}
 
+      - name: Probar que la app arranca y se queda abierta (Linux)
+        if: matrix.name == 'linux'
+        shell: bash
+        run: |
+          sudo apt-get install -y -q xvfb > /dev/null
+          exe=src-tauri/target/release/capri
+          [ -x "$exe" ] || { echo "::error::No se compiló $exe"; exit 1; }
+          export HOME="$RUNNER_TEMP/home-linux"; mkdir -p "$HOME/.config/Capri"
+          echo '{"ears":false,"lang":"es","firstRunDone":true}' > "$HOME/.config/Capri/config.json"
+          xvfb-run -a -s "-screen 0 1280x800x24" bash -c "\"$GITHUB_WORKSPACE/$exe\" > \"$RUNNER_TEMP/linux.out\" 2>&1 & pid=\$!; sleep 40; if kill -0 \$pid 2>/dev/null; then echo 'Capri sigue abierta a los 40 s: OK'; kill \$pid; else echo '::error::Capri se cerró sola en Linux'; exit 1; fi"
+          echo '== salida de la app (avisos y errores)'
+          grep -iE 'panic|error|fatal|crash' "$RUNNER_TEMP/linux.out" | head -20 || true
+          find "$HOME" -name capri.log -exec grep -E ' [WE] |panic|Uncaught|congel|frozen|recarg' {} \; | tail -20 || true
+
+      - name: Probar que la app arranca y se queda abierta (Mac)
+        if: matrix.name == 'mac'
+        shell: bash
+        run: |
+          app=$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -maxdepth 1 -name '*.app' | head -1)
+          [ -n "$app" ] || { echo "::error::No se compiló la app de Mac"; exit 1; }
+          mkdir -p "$HOME/Library/Application Support/Capri"
+          echo '{"ears":false,"lang":"es","firstRunDone":true}' > "$HOME/Library/Application Support/Capri/config.json"
+          open -n "$app"
+          sleep 40
+          if pgrep -x capri > /dev/null; then echo 'Capri sigue abierta a los 40 s: OK'; pkill -x capri; else echo "::error::Capri se cerró sola en Mac"; exit 1; fi
+          find "$HOME/Library" -name capri.log -exec grep -E ' [WE] |panic|Uncaught|congel|frozen|recarg' {} \; 2>/dev/null | tail -20 || true
+
       - name: Preparar paquete MSIX (Windows)
         if: matrix.name == 'windows'
         continue-on-error: true  # el MSIX nunca debe romper el instalador de siempre
@@ -448,6 +485,16 @@ jobs:
           $p = Get-Process capri -ErrorAction SilentlyContinue
           if (-not $p) { throw 'Capri no está en ejecución 20 s después de abrirlo desde el MSIX' }
           Write-Host "Capri sigue abierto (PID $($p.Id)) con identidad de paquete MSIX: OK"
+          Start-Sleep -Seconds 10
+          $p = Get-Process capri -ErrorAction SilentlyContinue
+          if (-not $p) { throw 'Capri se cerró sola a los 30 s dentro del paquete MSIX' }
+          if (-not ($p | Where-Object { $_.Responding })) { throw 'Capri no responde dentro del paquete MSIX' }
+          Write-Host 'Responde: OK'
+          $log = Get-ChildItem (Join-Path $env:LOCALAPPDATA "Packages\$($pkg.PackageFamilyName)") -Recurse -Filter capri.log -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($log) {
+            Write-Host "capri.log del paquete: $($log.FullName)"
+            Get-Content $log.FullName | Where-Object { $_ -match ' [WE] |panic|Uncaught|congel|frozen|recarg' } | Select-Object -Last 30
+          } else { Write-Host '(no se encontró capri.log dentro del paquete)' }
           Stop-Process -Name capri -Force
           Remove-AppxPackage -Package $pkg.PackageFullName
 
@@ -531,7 +578,7 @@ jobs:
   # Si las trae, la compilación falla y no se puede publicar.
   verificar:
     if: inputs.publicar
-    needs: [build, pruebas, pruebas-rust, pruebas-nombres, arranque-windows]
+    needs: [build, pruebas, pruebas-rust, pruebas-nombres, arranque-windows, recorrido]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -555,7 +602,7 @@ jobs:
   # crea el release con las novedades de esa versión del CHANGELOG.
   release:
     if: inputs.publicar
-    needs: [fuente, build, verificar, pruebas, pruebas-rust, pruebas-nombres, arranque-windows]
+    needs: [fuente, build, verificar, pruebas, pruebas-rust, pruebas-nombres, arranque-windows, recorrido]
     runs-on: ubuntu-latest
     # Los secretos de la firma (CAPRI_UPDATE_SIGNING_KEY y su contraseña) se guardan en este «environment» y solo se ven aquí:
     # en Settings › Environments › capri-pc se puede limitar a la rama main y pedir tu aprobación antes de cada release.

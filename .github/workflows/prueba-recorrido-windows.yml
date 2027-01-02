@@ -1,0 +1,157 @@
+# Recorrido completo de Capri PC en Windows de CI con el instalador de verdad (nada de código suelto): abre cada pantalla y pulsa
+# cada control seguro (tools/tour.mjs), con capturas en el registro (líneas «SHOTPART nombre i n base64», que se juntan con un script), en varias situaciones:
+# instalación limpia, pantalla chica con escala 125 y 150 %, sin internet, sin micrófono y con el permiso negado, los 9 idiomas,
+# actualizar desde una versión anterior conservando los datos, y un rato largo encendida. Repo público: solo salen resultados.
+name: Recorrido en Windows
+
+on:
+  workflow_call:
+    inputs:
+      rama:
+        type: string
+        default: claude/project-thread-rcnw59
+      rapida:
+        type: boolean
+        default: false
+    secrets:
+      CAPRI_DESKTOP_TOKEN:
+        required: true
+  workflow_dispatch:
+    inputs:
+      rama:
+        type: string
+        default: claude/project-thread-rcnw59
+      rapida:
+        description: 'Solo el recorrido limpio (sin las demás situaciones)'
+        type: boolean
+        default: false
+
+jobs:
+  compilar:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama || 'claude/project-thread-rcnw59' }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          persist-credentials: false
+      - name: Commit de Capri-Desktop que se prueba
+        run: |
+          echo "Commit probado: $(git rev-parse HEAD)"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: recorrido-1
+      - name: Compilar el instalador
+        run: npx --yes @tauri-apps/cli@2 build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: instalador
+          path: src-tauri/target/release/bundle/nsis/*.exe
+          retention-days: 1
+
+  recorrido:
+    needs: compilar
+    runs-on: windows-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nombre: limpio, args: '--shots ; --clicks ; --only=home,settings,you,voice,funcs,style,music,games,habits,lists,minecraft' }
+          - { nombre: escala-125, args: '--shots --size=800x600 --scale=1.25', rapida: no }
+          - { nombre: escala-150, args: '--shots --size=720x520 --scale=1.5', rapida: no }
+          - { nombre: sin-internet, args: '--clicks', sin_red: si, rapida: no }
+          - { nombre: sin-microfono-negado, args: '--shots --only=home,settings,voice,voiceears,voiceget', micro_negado: si, rapida: no }
+          - { nombre: idiomas, idiomas: si, rapida: no }
+          - { nombre: actualizar-desde-1.17.4, desde: v1.17.4, args: '--only=home,settings,you,voice', rapida: no }
+          - { nombre: actualizar-desde-1.18.2, desde: v1.18.2, args: '--only=home,settings,you,voice', rapida: no }
+          - { nombre: rato-largo, args: '--only=home,settings --soak=25', rapida: no }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: instalador
+          path: instalador
+      - name: Situación
+        id: sit
+        shell: pwsh
+        run: |
+          $rapida = '${{ inputs.rapida }}' -eq 'true' -and '${{ matrix.rapida }}' -eq 'no'
+          "saltar=$($rapida.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append
+      - name: Instalar la versión anterior y dejarle datos
+        if: ${{ matrix.desde && steps.sit.outputs.saltar != 'true' }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download '${{ matrix.desde }}' -R emmanuelquintana/capri-pc -p '*x64-setup.exe' -D anterior
+          Start-Process (Get-ChildItem anterior\*.exe)[0].FullName -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Capri\capri.exe"
+          $dir = "$env:APPDATA\Capri"; New-Item -ItemType Directory -Force $dir | Out-Null
+          '{"ears":false,"lang":"es","firstRunDone":true,"userName":"PruebaDatos"}' | Out-File "$dir\config.json" -Encoding utf8 -NoNewline
+          $p = Start-Process $exe -PassThru; Start-Sleep 25
+          Write-Host "La versión anterior abre: $(-not $p.HasExited)"
+          Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3
+          Get-Content "$dir\config.json" -Raw
+      - name: Instalar la versión nueva (sobre la anterior, si la hay)
+        if: ${{ steps.sit.outputs.saltar != 'true' }}
+        shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem instalador\*.exe)[0].FullName -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Capri\capri.exe"
+          if (-not (Test-Path $exe)) { throw "No se instaló capri.exe" }
+          "EXE=$exe" | Out-File $env:GITHUB_ENV -Append
+          $dir = "$env:APPDATA\Capri"; New-Item -ItemType Directory -Force $dir | Out-Null
+          if (-not '${{ matrix.desde }}') { '{"ears":false,"lang":"es","firstRunDone":true}' | Out-File "$dir\config.json" -Encoding utf8 -NoNewline }
+      - name: Sin internet para Capri
+        if: ${{ matrix.sin_red && steps.sit.outputs.saltar != 'true' }}
+        shell: pwsh
+        run: New-NetFirewallRule -DisplayName 'sin internet para Capri' -Direction Outbound -Program $env:EXE -Action Block | Out-Null
+      - name: Permiso del micrófono negado
+        if: ${{ matrix.micro_negado && steps.sit.outputs.saltar != 'true' }}
+        shell: pwsh
+        run: |
+          foreach ($root in 'HKCU:', 'HKLM:') { foreach ($k in 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone', 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged') {
+            New-Item -Path "$root\$k" -Force | Out-Null; Set-ItemProperty -Path "$root\$k" -Name Value -Value Deny } }
+      - name: Abrir y recorrer
+        if: ${{ steps.sit.outputs.saltar != 'true' }}
+        shell: pwsh
+        run: |
+          $env:CAPRI_DEBUG_PORT = '9222'
+          $dir = "$env:APPDATA\Capri"
+          $p = Start-Process $env:EXE -PassThru
+          $code = 0
+          if ('${{ matrix.idiomas }}' -eq 'si') {
+            foreach ($l in 'es','en','fr','pt','ru','vi','ja','de','it') {
+              Write-Host "=== idioma $l"
+              node tools/tour.mjs --lang=$l --shots --only=home,settings,you,voice,voiceears,funcs,style,cmds,setai,setgen
+              if ($LASTEXITCODE -ne 0) { $code = 1 }
+            }
+          } else {
+            foreach ($set in '${{ matrix.args }}' -split ';') {
+              $a = $set.Trim() -split ' ' | Where-Object { $_ }
+              Write-Host "=== pasada: $set"
+              node tools/tour.mjs @a
+              if ($LASTEXITCODE -ne 0) { $code = 1 }
+            }
+          }
+          if ('${{ matrix.desde }}') {
+            $cfg = Get-Content "$dir\config.json" -Raw
+            if ($cfg -match 'PruebaDatos') { Write-Host 'OK    los datos de la versión anterior siguen ahí' } else { Write-Host 'FALLA los datos de la versión anterior se perdieron'; $code = 1 }
+          }
+          Write-Host "Capri sigue abierta: $(-not $p.HasExited)"
+          if ($p.HasExited) { Write-Host '::error::Capri se cerró sola durante el recorrido'; $code = 1 }
+          Write-Host '== capri.log: avisos y errores'
+          Get-Content "$dir\capri.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match ' [WE] |panic|Uncaught|congel|frozen|recarg' } | Select-Object -Last 60
+          Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit $code
