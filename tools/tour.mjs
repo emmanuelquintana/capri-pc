@@ -42,7 +42,7 @@ ws.onmessage = (e) => {
   if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); return; }
   if (m.method === 'Runtime.exceptionThrown') note('error de JavaScript', m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);
   if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') note('console.error', m.params.args.map((a) => a.value ?? a.description ?? '').join(' '));
-  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/favicon\.ico|preview\.webp.*blocked by CORS/.test(`${m.params.entry.text} ${m.params.entry.url || ''}`)) note('registro del navegador', `${m.params.entry.text} ${m.params.entry.url || ''}`);
+  if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/favicon\.ico|r2\.dev\/[^ ]*preview\.webp/.test(`${m.params.entry.text} ${m.params.entry.url || ''}`)) note('registro del navegador', `${m.params.entry.text} ${m.params.entry.url || ''}`);
 };
 const cmd = (method, params = {}, timeout = 30000) => new Promise((res, rej) => {
   const n = ++id; const to = setTimeout(() => { pending.delete(n); rej(new Error(`sin respuesta: ${method}`)); }, timeout);
