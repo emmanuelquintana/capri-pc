@@ -1,0 +1,93 @@
+# Prueba de arranque en un Windows limpio, CON comprobaciones (no solo capturas): compila la rama, la instala, la abre y,
+# por el puerto de depuración de WebView2, comprueba (tools/cdp-check.mjs) que cada página del menú tiene contenido visible
+# (Ajustes en negro, 1.18.0/1.18.1), que el estado de los oídos contesta siempre (candado, 1.15.8–1.18.0) y que «Oye Capri»
+# pasa de «pedido» a escuchar o dice por qué no. El release de build.yml la espera. Repo público: solo salen resultados.
+name: Prueba de arranque en Windows
+
+on:
+  workflow_call:
+    inputs:
+      rama:
+        type: string
+        default: claude/project-thread-rcnw59
+    secrets:
+      CAPRI_DESKTOP_TOKEN:
+        required: true
+
+jobs:
+  arranque:
+    runs-on: windows-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama || 'claude/project-thread-rcnw59' }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          persist-credentials: false
+          path: fuente
+      - name: Commit de Capri-Desktop que se prueba
+        shell: pwsh
+        run: |
+          $c = git -C fuente rev-parse HEAD
+          Write-Host "Commit probado: $c"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: fuente/src-tauri
+          key: arranque-1
+      - name: Compilar el instalador
+        shell: pwsh
+        working-directory: fuente
+        run: npx --yes @tauri-apps/cli@2 build
+      - name: Micrófono virtual (VB-Cable), si se deja
+        id: mic
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Set-Service Audiosrv -StartupType Automatic -ErrorAction SilentlyContinue
+          Start-Service Audiosrv -ErrorAction SilentlyContinue
+          Invoke-WebRequest https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack43.zip -OutFile vb.zip
+          Expand-Archive vb.zip vb
+          $sig = Get-AuthenticodeSignature (Get-ChildItem vb -Recurse -Filter '*.cat' | Select -First 1).FullName
+          $store = New-Object System.Security.Cryptography.X509Certificates.X509Store 'TrustedPublisher', 'LocalMachine'
+          $store.Open('ReadWrite'); $store.Add($sig.SignerCertificate); $store.Close()
+          $setup = (Get-ChildItem vb -Recurse -Filter 'VBCABLE_Setup_x64.exe' | Select -First 1).FullName
+          Start-Process $setup -ArgumentList '-i', '-h' -Wait
+          Start-Sleep 10; Restart-Service Audiosrv -Force -ErrorAction SilentlyContinue; Start-Sleep 5
+          foreach ($root in 'HKCU:', 'HKLM:') { foreach ($k in 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone', 'Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore\microphone\NonPackaged') {
+            New-Item -Path "$root\$k" -Force | Out-Null; Set-ItemProperty -Path "$root\$k" -Name Value -Value Allow } }
+          Restart-Service Audiosrv -Force -ErrorAction SilentlyContinue; Start-Sleep 3
+          $n = @(Get-PnpDevice -Class AudioEndpoint -Status OK -ErrorAction SilentlyContinue | Where-Object FriendlyName -match 'CABLE Output|Microphone|Mic').Count
+          "Entradas de audio: $n"
+          if ($n -gt 0) { 'hay=1' | Out-File $env:GITHUB_OUTPUT -Append }
+      - name: Instalar, abrir y comprobar
+        shell: pwsh
+        run: |
+          $i = (Get-ChildItem fuente\src-tauri\target\release\bundle\nsis\*.exe)[0].FullName
+          Start-Process $i -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Capri\capri.exe"
+          if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA","$env:ProgramFiles" -Recurse -Filter capri.exe -ErrorAction SilentlyContinue | Select -First 1).FullName }
+          $dir = "$env:APPDATA\Capri"; New-Item -ItemType Directory -Force $dir | Out-Null
+          '{"ears":false,"lang":"es","firstRunDone":true}' | Out-File "$dir\config.json" -Encoding utf8 -NoNewline
+          $env:CAPRI_DEBUG_PORT = '9222'
+          $p = Start-Process $exe -PassThru
+          $extra = @(); if ('${{ steps.mic.outputs.hay }}' -eq '1') { $extra = @('--mic') }
+          node tools/cdp-check.mjs @extra
+          $code = $LASTEXITCODE
+          Write-Host "Capri sigue abierta: $(-not $p.HasExited)"
+          if ($p.HasExited) { Write-Host "::error::Capri se cerró sola durante la prueba"; $code = 1 }
+          if ($code -ne 0) {
+            Write-Host '== capri.log (final)'; Get-Content "$dir\capri.log" -Tail 60 -ErrorAction SilentlyContinue
+            Write-Host '== arranque.txt'; Get-Content "$dir\arranque.txt" -Tail 30 -ErrorAction SilentlyContinue
+          }
+          Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit $code
+# diag
+# diag2
+# diag3
+# limpio
