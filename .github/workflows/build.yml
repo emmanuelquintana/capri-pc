@@ -211,6 +211,40 @@ jobs:
           fi
           sha256sum out/Capri.msix | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # Las pruebas automáticas de Capri PC (comandos, juegos, noticias, chat, y que ninguna página de la app quede en negro).
+  # Corren en paralelo con las compilaciones, en un solo Linux sin Rust. Este repo es PÚBLICO y el código no: aquí solo
+  # se escribe cuántas pasaron y el nombre de los ARCHIVOS que fallan, nunca el detalle.
+  # SON REQUISITO DE LA PUBLICACIÓN (el trabajo «release» las espera): con una prueba en rojo no sale ningún release.
+  pruebas:
+    if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Correr todas las pruebas automáticas
+        run: |
+          files=$(grep -lE "node:test" tools/tests/*.mjs tools/tests/*.cjs 2>/dev/null | sort)
+          [ -n "$files" ] || { echo "::error::No encontré pruebas"; exit 1; }
+          failed=""
+          total=0; bad=0
+          for f in $files; do
+            out=$(node --test "$f" 2>&1) || true
+            p=$(echo "$out" | grep -E '^# pass ' | awk '{print $3}'); k=$(echo "$out" | grep -E '^# fail ' | awk '{print $3}')
+            total=$((total + ${p:-0} + ${k:-0})); bad=$((bad + ${k:-0}))
+            if [ "${k:-1}" != "0" ] || [ -z "$p" ]; then failed="$failed $(basename "$f")"; fi
+          done
+          echo "Pruebas: $total, fallaron: $bad"
+          if [ -n "$failed" ]; then echo "::error::Archivos de pruebas con fallas:$failed"; exit 1; fi
+
   build:
     if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
     strategy:
@@ -450,7 +484,7 @@ jobs:
   # Si las trae, la compilación falla y no se puede publicar.
   verificar:
     if: inputs.publicar
-    needs: build
+    needs: [build, pruebas]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -474,7 +508,7 @@ jobs:
   # crea el release con las novedades de esa versión del CHANGELOG.
   release:
     if: inputs.publicar
-    needs: [build, verificar]
+    needs: [build, verificar, pruebas]
     runs-on: ubuntu-latest
     # Los secretos de la firma (CAPRI_UPDATE_SIGNING_KEY y su contraseña) se guardan en este «environment» y solo se ven aquí:
     # en Settings › Environments › capri-pc se puede limitar a la rama main y pedir tu aprobación antes de cada release.
