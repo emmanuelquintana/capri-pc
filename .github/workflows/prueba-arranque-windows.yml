@@ -26,7 +26,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: emmanuelquintana/Capri-Desktop
-          ref: ${{ inputs.rama || 'claude/project-thread-rcnw59' }}
+          ref: ${{ inputs.rama || 'claude/project-thread-8zhbqg' }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
           path: fuente
@@ -72,7 +72,7 @@ jobs:
           if (-not (Test-Path $exe)) { $exe = (Get-ChildItem "$env:LOCALAPPDATA","$env:ProgramFiles" -Recurse -Filter capri.exe -ErrorAction SilentlyContinue | Select -First 1).FullName }
           $dir = "$env:APPDATA\Capri"; New-Item -ItemType Directory -Force $dir | Out-Null
           '{"ears":false,"lang":"es","firstRunDone":true}' | Out-File "$dir\config.json" -Encoding utf8 -NoNewline
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9222 --remote-allow-origins=*'
+          $env:CAPRI_DEBUG_PORT = '9222'
           $p = Start-Process $exe -PassThru
           $extra = @(); if ('${{ steps.mic.outputs.hay }}' -eq '1') { $extra = @('--mic') }
           node tools/cdp-check.mjs @extra
