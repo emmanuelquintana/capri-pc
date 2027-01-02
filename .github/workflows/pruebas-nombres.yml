@@ -37,7 +37,7 @@ jobs:
           export default [{ files: ['**/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: browser }, rules: { 'no-undef': 'error' } }];
           CFG
           npx --yes eslint@9 -c "$RUNNER_TEMP/eslint.config.mjs" web > lint.txt 2>&1 || true
-          pendientes="'inFlight'|'stopAsking'"
+          pendientes="'NINGUNO-PENDIENTE'"
           echo "Conocidos sin arreglar: $(grep -cE "$pendientes" lint.txt || true)"
           if grep -E "no-undef" lint.txt | grep -qvE "$pendientes"; then
             echo "::error::Nombres usados sin existir (archivo y línea):"
