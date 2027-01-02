@@ -1,0 +1,47 @@
+# Nombres que se usan sin existir (un import que falta, una función que no se portó de Android): el navegador solo los descubre al
+# ejecutar esa línea y las pruebas de node no pasan por ella. Así llegaron a usuarios el Acceso maestro del vestidor y el aviso de atajo.
+# `pendientes` son fallos YA CONOCIDOS que se arreglan aparte (cancelar mientras piensa, no portado a PC); cualquier otro nombre nuevo
+# detiene el release. Las llama build.yml y el release las espera.
+name: Pruebas de nombres
+
+on:
+  workflow_call:
+    inputs:
+      rama:
+        type: string
+        default: main
+    secrets:
+      CAPRI_DESKTOP_TOKEN:
+        required: true
+  push:
+    branches: ['claude/project-thread-8zhbqg']
+    paths: ['.github/workflows/pruebas-nombres.yml']
+
+jobs:
+  nombres:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: emmanuelquintana/Capri-Desktop
+          ref: ${{ inputs.rama || 'claude/project-thread-8zhbqg' }}
+          token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Revisar que no se use ningún nombre que no existe
+        run: |
+          cat > "$RUNNER_TEMP/eslint.config.mjs" <<'CFG'
+          const browser = Object.fromEntries('window document navigator localStorage sessionStorage console setTimeout clearTimeout setInterval clearInterval requestAnimationFrame cancelAnimationFrame fetch URL URLSearchParams Blob FileReader Image Audio AudioContext Worker WebSocket Event CustomEvent MutationObserver IntersectionObserver ResizeObserver XMLHttpRequest FormData Promise Map Set Intl crypto TextEncoder TextDecoder atob btoa location history performance getComputedStyle matchMedia alert confirm prompt indexedDB structuredClone queueMicrotask AbortController DOMParser Notification File Headers Request Response HTMLElement Element Node OffscreenCanvas createImageBitmap speechSynthesis SpeechSynthesisUtterance webkitAudioContext MediaRecorder Path2D ImageData DOMRect BroadcastChannel navigator caches self globalThis screen open print addEventListener removeEventListener dispatchEvent postMessage KeyboardEvent MouseEvent PointerEvent TouchEvent WheelEvent getSelection CSS Option DataTransfer Range DocumentFragment SpeechRecognition webkitSpeechRecognition requestIdleCallback cancelIdleCallback ClipboardItem MediaStream EventTarget AudioWorkletNode GainNode Touch HTMLCanvasElement ImageBitmap WebGLRenderingContext WebGL2RenderingContext Proxy Reflect Symbol BigInt escape unescape SVGElement AudioDecoder EncodedAudioChunk Buffer innerWidth innerHeight devicePixelRatio visualViewport AbortSignal OfflineAudioContext HTMLMediaElement CompressionStream DecompressionStream CapriIcons'.split(' ').map((n) => [n, 'readonly']));
+          export default [{ files: ['**/*.js'], languageOptions: { ecmaVersion: 2024, sourceType: 'module', globals: browser }, rules: { 'no-undef': 'error' } }];
+          CFG
+          npx --yes eslint@9 -c "$RUNNER_TEMP/eslint.config.mjs" web > lint.txt 2>&1 || true
+          pendientes="'inFlight'|'stopAsking'"
+          echo "Conocidos sin arreglar: $(grep -cE "$pendientes" lint.txt || true)"
+          if grep -E "no-undef" lint.txt | grep -qvE "$pendientes"; then
+            echo "::error::Nombres usados sin existir (archivo y línea):"
+            grep -E "^/|no-undef" lint.txt | sed "s#$PWD/##"
+            exit 1
+          fi
+          echo "Ningún nombre nuevo sin existir"
