@@ -101,10 +101,24 @@ const CHECK = `(() => {
 
 const results = [];
 const FRAMES = `(async () => Promise.all([...document.querySelectorAll('.page.is-on iframe')].map(async (f) => { let d = null; try { d = f.contentDocument; } catch (e) {} const u = f.getAttribute('src') || ''; let net = 'sin src'; if (u) { try { const r = await fetch(u); const tx = await r.text(); net = r.status + ' ' + (r.headers.get('content-type') || '') + ' ' + tx.length + ' «' + tx.slice(0, 50).replace(/\\s+/g, ' ') + '»'; } catch (e) { net = 'fetch falló: ' + e.message; } } return { loc: d && d.location ? d.location.href.slice(0, 70) : '?', net, src: (f.getAttribute('src') || '').slice(0, 60), ready: d ? d.readyState : 'sin acceso', body: d && d.body ? d.body.innerText.trim().length : -1, html: d && d.body ? d.body.innerHTML.length : -1, h: Math.round(f.getBoundingClientRect().height) }; })))()`;
+const OPEN_DIALOGS = `[...document.querySelectorAll('dialog[open]')].map((d) => d.id || d.className || 'dialog')`;
+const CLOSE_DIALOGS = `document.querySelectorAll('dialog[open]').forEach((d) => { try { d.close(); } catch (e) {} })`;
+// (ventanas de «primera vez»: se fotografía la primera de cada una, se anota y se cierra, para ver la pantalla de abajo)
+const seenDialogs = new Set();
+async function dismissDialogs(name) {
+  for (let i = 0; i < 4; i++) {
+    const open = await ev(OPEN_DIALOGS).catch(() => []);
+    if (!open.length) return;
+    for (const id of open) if (!seenDialogs.has(id)) { seenDialogs.add(id); console.log(`   (ventana emergente «${id}» abierta en ${name}; se cierra para ver la pantalla)`); await shot('emergente ' + id); }
+    await ev(CLOSE_DIALOGS).catch(() => {});
+    await sleep(400);
+  }
+}
 async function review(name, { needsText = true } = {}) {
   where = name;
   const started = Date.now();
   await sleep(1200);
+  await dismissDialogs(name);
   let p = await ping();
   for (let i = 0; p < 0 && i < 10; i++) { await sleep(2000); p = await ping(); } // (al arrancar, la primera pantalla tarda)
   if (p < 0) { note('la página no contesta', name); results.push({ name, ok: false }); return; }
