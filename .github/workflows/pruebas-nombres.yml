@@ -27,6 +27,9 @@ jobs:
           ref: ${{ inputs.rama || 'claude/project-thread-8zhbqg' }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
+      - name: Commit de Capri-Desktop que se prueba
+        run: |
+          echo "Commit probado: $(git rev-parse HEAD)"
       - uses: actions/setup-node@v4
         with:
           node-version: 22

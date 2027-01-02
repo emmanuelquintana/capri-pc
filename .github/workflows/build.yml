@@ -211,18 +211,37 @@ jobs:
           fi
           sha256sum out/Capri.msix | tee -a "$GITHUB_STEP_SUMMARY"
 
+  # Una sola vez: qué commit exacto de Capri-Desktop se compila. Todo lo de abajo (pruebas, instalador que se prueba, instaladores
+  # que se publican) usa ESE commit, aunque la rama se mueva durante la corrida, y cada trabajo lo escribe en su registro.
+  fuente:
+    if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.r.outputs.sha }}
+    steps:
+      - id: r
+        env:
+          GH_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+          RAMA: ${{ inputs.rama }}
+        run: |
+          sha=$(gh api "repos/emmanuelquintana/Capri-Desktop/commits/$RAMA" --jq .sha)
+          [ -n "$sha" ] || { echo "::error::No encontré la rama $RAMA de Capri-Desktop"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          echo "Commit de Capri-Desktop que se compila y se prueba: $sha (rama $RAMA)" | tee -a "$GITHUB_STEP_SUMMARY"
+
   # Las pruebas automáticas de Capri PC (comandos, juegos, noticias, chat, y que ninguna página de la app quede en negro).
   # Corren en paralelo con las compilaciones, en un solo Linux sin Rust. Este repo es PÚBLICO y el código no: aquí solo
   # se escribe cuántas pasaron y el nombre de los ARCHIVOS que fallan, nunca el detalle.
   # SON REQUISITO DE LA PUBLICACIÓN (el trabajo «release» las espera): con una prueba en rojo no sale ningún release.
   pruebas:
+    needs: fuente
     if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
         with:
           repository: emmanuelquintana/Capri-Desktop
-          ref: ${{ inputs.rama }}
+          ref: ${{ needs.fuente.outputs.sha }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
 
@@ -246,14 +265,34 @@ jobs:
           if [ -n "$failed" ]; then echo "::error::Archivos de pruebas con fallas:$failed"; exit 1; fi
 
   pruebas-rust:
+    needs: fuente
     if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
     uses: ./.github/workflows/pruebas-rust.yml
     with:
-      rama: ${{ inputs.rama }}
+      rama: ${{ needs.fuente.outputs.sha }}
+    secrets:
+      CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+
+  pruebas-nombres:
+    needs: fuente
+    if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
+    uses: ./.github/workflows/pruebas-nombres.yml
+    with:
+      rama: ${{ needs.fuente.outputs.sha }}
+    secrets:
+      CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+
+  arranque-windows:
+    needs: fuente
+    if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
+    uses: ./.github/workflows/prueba-arranque-windows.yml
+    with:
+      rama: ${{ needs.fuente.outputs.sha }}
     secrets:
       CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
 
   build:
+    needs: fuente
     if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
     strategy:
       fail-fast: false
@@ -280,7 +319,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: emmanuelquintana/Capri-Desktop
-          ref: ${{ inputs.rama }}
+          ref: ${{ needs.fuente.outputs.sha }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
 
@@ -492,7 +531,7 @@ jobs:
   # Si las trae, la compilación falla y no se puede publicar.
   verificar:
     if: inputs.publicar
-    needs: [build, pruebas, pruebas-rust]
+    needs: [build, pruebas, pruebas-rust, pruebas-nombres, arranque-windows]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -516,7 +555,7 @@ jobs:
   # crea el release con las novedades de esa versión del CHANGELOG.
   release:
     if: inputs.publicar
-    needs: [build, verificar, pruebas, pruebas-rust]
+    needs: [fuente, build, verificar, pruebas, pruebas-rust, pruebas-nombres, arranque-windows]
     runs-on: ubuntu-latest
     # Los secretos de la firma (CAPRI_UPDATE_SIGNING_KEY y su contraseña) se guardan en este «environment» y solo se ven aquí:
     # en Settings › Environments › capri-pc se puede limitar a la rama main y pedir tu aprobación antes de cada release.
@@ -527,7 +566,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: emmanuelquintana/Capri-Desktop
-          ref: ${{ inputs.rama }}
+          ref: ${{ needs.fuente.outputs.sha }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
 

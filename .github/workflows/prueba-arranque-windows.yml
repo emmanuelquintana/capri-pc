@@ -30,6 +30,11 @@ jobs:
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
           path: fuente
+      - name: Commit de Capri-Desktop que se prueba
+        shell: pwsh
+        run: |
+          $c = git -C fuente rev-parse HEAD
+          Write-Host "Commit probado: $c"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
