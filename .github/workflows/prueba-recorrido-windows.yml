@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nombre: limpio, args: '--clicks --shots' }
+          - { nombre: limpio, args: '--shots ; --clicks ; --only=home,settings,you,voice,funcs,style,music,games,habits,lists,minecraft' }
           - { nombre: escala-125, args: '--shots --size=800x600 --scale=1.25', rapida: no }
           - { nombre: escala-150, args: '--shots --size=720x520 --scale=1.5', rapida: no }
           - { nombre: sin-internet, args: '--clicks', sin_red: si, rapida: no }
@@ -141,9 +141,12 @@ jobs:
               if ($LASTEXITCODE -ne 0) { $code = 1 }
             }
           } else {
-            $a = '${{ matrix.args }}' -split ' ' | Where-Object { $_ }
-            node tools/tour.mjs @a
-            $code = $LASTEXITCODE
+            foreach ($set in '${{ matrix.args }}' -split ';') {
+              $a = $set.Trim() -split ' ' | Where-Object { $_ }
+              Write-Host "=== pasada: $set"
+              node tools/tour.mjs @a
+              if ($LASTEXITCODE -ne 0) { $code = 1 }
+            }
           }
           if ('${{ matrix.desde }}') {
             $cfg = Get-Content "$dir\config.json" -Raw
