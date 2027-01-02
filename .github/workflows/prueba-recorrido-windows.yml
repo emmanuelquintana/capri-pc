@@ -67,7 +67,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { nombre: limpio, args: '--only=habits,lists,games,chatlog,week,funcs' }
+          - { nombre: limpio, args: '--clicks' }
           - { nombre: escala-125, args: '--shots --size=800x600 --scale=1.25', rapida: no }
           - { nombre: escala-150, args: '--shots --size=720x520 --scale=1.5', rapida: no }
           - { nombre: sin-internet, args: '--clicks', sin_red: si, rapida: no }
