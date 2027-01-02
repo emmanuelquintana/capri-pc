@@ -1,0 +1,86 @@
+# Comprueba lo YA PUBLICADO en Windows de CI, como lo vería una persona:
+#  · instalar desde cero el instalador publicado (versión «hasta»), abrirlo y recorrer sus pantallas;
+#  · tener instalada la versión anterior («desde»), pedirle a la app que se actualice SOLA (como el botón de Novedades), y
+#    ver que termina en la versión publicada, conservando sus datos, y que abre y recorre sus pantallas.
+# Repo público: solo salen resultados (versiones, estados, pantallas), nunca datos de nadie.
+name: Probar lo publicado en Windows
+
+on:
+  workflow_dispatch:
+    inputs:
+      desde:
+        description: 'Versión anterior que se instala primero para probar la actualización desde la app'
+        default: v1.18.2
+      hasta:
+        description: 'Versión publicada que debe quedar (sin la v)'
+        default: '1.18.3'
+
+jobs:
+  publicado:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        caso: [instalacion-limpia, actualizacion-desde-la-app]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bajar el instalador que toca
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ('${{ matrix.caso }}' -eq 'instalacion-limpia') { 'v${{ inputs.hasta }}' } else { '${{ inputs.desde }}' }
+          New-Item -ItemType Directory -Force inst | Out-Null
+          gh release download $tag -R $env:GITHUB_REPOSITORY -p '*-setup.exe' -D inst
+          Get-ChildItem inst | ForEach-Object { "Bajado: $($_.Name) ($([math]::Round($_.Length/1MB)) MB)" }
+      - name: Instalar y abrir
+        shell: pwsh
+        run: |
+          Start-Process (Get-ChildItem inst\*.exe)[0].FullName -ArgumentList '/S' -Wait
+          $exe = "$env:LOCALAPPDATA\Capri\capri.exe"
+          if (-not (Test-Path $exe)) { throw 'No se instaló capri.exe' }
+          "EXE=$exe" | Out-File $env:GITHUB_ENV -Append
+          "Versión instalada: $((Get-Item $exe).VersionInfo.ProductVersion)"
+          $dir = "$env:APPDATA\Capri"; New-Item -ItemType Directory -Force $dir | Out-Null
+          '{"ears":false,"lang":"es","firstRunDone":true,"userName":"PruebaDatos"}' | Out-File "$dir\config.json" -Encoding utf8 -NoNewline
+      - name: Actualizar desde la app (solo ese caso)
+        if: matrix.caso == 'actualizacion-desde-la-app'
+        shell: pwsh
+        run: |
+          $env:CAPRI_DEBUG_PORT = '9222'
+          Start-Process $env:EXE
+          node tools/update-check.mjs --hasta=${{ inputs.hasta }} --install
+          if ($LASTEXITCODE -ne 0) { throw 'La app no pudo pedir la actualización' }
+          $ok = $false
+          for ($i = 0; $i -lt 60; $i++) {
+            Start-Sleep 5
+            $v = (Get-Item $env:EXE -ErrorAction SilentlyContinue).VersionInfo.ProductVersion
+            $run = [bool](Get-Process capri -ErrorAction SilentlyContinue)
+            Write-Host "  t=$($i*5)s versión en disco=$v capri abierta=$run"
+            if ($v -like '${{ inputs.hasta }}*' -and $run) { $ok = $true; break }
+          }
+          if (-not $ok) { Write-Host '== capri.log'; Get-Content "$env:APPDATA\Capri\capri.log" -Tail 40 -ErrorAction SilentlyContinue; throw 'La app no terminó en la versión publicada' }
+          Write-Host 'OK    se actualizó sola a la versión publicada y volvió a abrirse'
+          Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
+          Start-Sleep 3
+      - name: Comprobar versión, datos y recorrer pantallas
+        shell: pwsh
+        run: |
+          $v = (Get-Item $env:EXE).VersionInfo.ProductVersion
+          Write-Host "Versión instalada ahora: $v"
+          if ($v -notlike '${{ inputs.hasta }}*') { throw "Quedó la $v en vez de la ${{ inputs.hasta }}" }
+          $cfg = Get-Content "$env:APPDATA\Capri\config.json" -Raw
+          if ($cfg -match 'PruebaDatos') { Write-Host 'OK    los datos se conservaron' } else { throw 'Los datos se perdieron' }
+          $env:CAPRI_DEBUG_PORT = '9222'
+          $p = Start-Process $env:EXE -PassThru
+          node tools/tour.mjs --only=home,settings,you,voice,funcs,style,music,games,habits,lists,minecraft,chatlog,setai,voiceears,skinstore
+          $code = $LASTEXITCODE
+          Write-Host "Capri sigue abierta: $(-not $p.HasExited)"
+          Write-Host '== capri.log: avisos y errores'
+          Get-Content "$env:APPDATA\Capri\capri.log" -ErrorAction SilentlyContinue | Where-Object { $_ -match ' [WE] |panic|Uncaught|congel|frozen|recarg' } | Select-Object -Last 30
+          Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
+          exit $code
