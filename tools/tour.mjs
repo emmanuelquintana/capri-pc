@@ -65,7 +65,7 @@ const ping = async () => { const t0 = Date.now(); try { await ev('1+1', 6000); r
 const shot = async (name) => {
   if (!args.shots) return;
   const r = await cmd('Page.captureScreenshot', { format: 'jpeg', quality: 55 }, 20000).catch((e) => { console.log(`(no se pudo sacar la captura de ${name}: ${e.message})`); return null; });
-  if (r) console.log(`SHOT ${name} ${r.data}`);
+  if (r) { const n = Math.ceil(r.data.length / 3000); for (let i = 0; i < n; i++) console.log(`SHOTPART ${name.replace(/ /g, '_')} ${i} ${n} ${r.data.slice(i * 3000, (i + 1) * 3000)}`); }
 };
 
 // ---------- lo que se revisa en cada pantalla ----------
