@@ -64,7 +64,7 @@ if (args.size || args.scale) {
 const ping = async () => { const t0 = Date.now(); try { await ev('1+1', 6000); return Date.now() - t0; } catch { return -1; } };
 const shot = async (name) => {
   if (!args.shots) return;
-  const r = await cmd('Page.captureScreenshot', { format: 'jpeg', quality: 55 }, 20000).catch(() => null);
+  const r = await cmd('Page.captureScreenshot', { format: 'jpeg', quality: 55 }, 20000).catch((e) => { console.log(`(no se pudo sacar la captura de ${name}: ${e.message})`); return null; });
   if (r) console.log(`SHOT ${name} ${r.data}`);
 };
 
