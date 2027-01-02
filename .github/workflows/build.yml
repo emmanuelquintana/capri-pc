@@ -5,6 +5,9 @@
 name: Compilar
 
 on:
+  push: # TEMPORAL: comprobar el cableado de las pruebas (se quita al terminar)
+    branches: ['claude/project-thread-8zhbqg']
+    paths: ['.github/workflows/build.yml']
   workflow_dispatch:
     inputs:
       rama:
@@ -222,7 +225,7 @@ jobs:
       - id: r
         env:
           GH_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
-          RAMA: ${{ inputs.rama }}
+          RAMA: ${{ inputs.rama || 'claude/project-thread-8zhbqg' }}
         run: |
           sha=$(gh api "repos/emmanuelquintana/Capri-Desktop/commits/$RAMA" --jq .sha)
           [ -n "$sha" ] || { echo "::error::No encontré la rama $RAMA de Capri-Desktop"; exit 1; }
