@@ -13,9 +13,6 @@ on:
     secrets:
       CAPRI_DESKTOP_TOKEN:
         required: true
-  push:
-    branches: ['claude/project-thread-8zhbqg']
-    paths: ['.github/workflows/prueba-arranque-windows.yml', 'tools/cdp-check.mjs']
 
 jobs:
   arranque:
@@ -26,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: emmanuelquintana/Capri-Desktop
-          ref: ${{ inputs.rama || 'claude/project-thread-8zhbqg' }}
+          ref: ${{ inputs.rama || 'claude/project-thread-rcnw59' }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
           path: fuente

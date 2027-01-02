@@ -12,9 +12,6 @@ on:
     secrets:
       CAPRI_DESKTOP_TOKEN:
         required: true
-  push:
-    branches: ['claude/project-thread-8zhbqg']
-    paths: ['.github/workflows/pruebas-rust.yml']
 
 jobs:
   cargo-test:
