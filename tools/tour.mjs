@@ -100,19 +100,29 @@ const CHECK = `(() => {
 })()`;
 
 const results = [];
+const FRAMES = `(() => [...document.querySelectorAll('.page.is-on iframe')].map((f) => { let d = null; try { d = f.contentDocument; } catch (e) {} return { src: (f.getAttribute('src') || '').slice(0, 60), ready: d ? d.readyState : 'sin acceso', body: d && d.body ? d.body.innerText.trim().length : -1, html: d && d.body ? d.body.innerHTML.length : -1, h: Math.round(f.getBoundingClientRect().height) }; }))()`;
 async function review(name, { needsText = true } = {}) {
   where = name;
-  await sleep(1500);
-  const p = await ping();
+  const started = Date.now();
+  await sleep(1200);
+  let p = await ping();
   if (p < 0) { note('la página no contesta', name); results.push({ name, ok: false }); return; }
-  const r = await ev(CHECK).catch((e) => ({ issues: ['no se pudo revisar: ' + e.message], len: 0, visible: false }));
+  let r = await ev(CHECK).catch((e) => ({ issues: ['no se pudo revisar: ' + e.message], len: 0, visible: false }));
+  // una pantalla puede tardar en armarse: se espera hasta 8 s y se anota cuánto tardó (tardar mucho también es un problema)
+  while (needsText && r.visible !== undefined && (r.len < 15 && r.frameText < 15 || !r.visible) && Date.now() - started < 9000) {
+    await sleep(600); r = await ev(CHECK).catch(() => r);
+  }
+  const took = Date.now() - started;
   const fails = [...r.issues];
   if (!r.visible) fails.push('panel invisible o casi vacío ' + JSON.stringify(r.box));
-  if (needsText && r.len < 15 && r.frameText < 15) fails.push('sin texto (' + r.len + ' letras)');
+  if (needsText && r.len < 15 && r.frameText < 15) {
+    fails.push('sin texto (' + r.len + ' letras) tras ' + Math.round(took / 1000) + ' s; marcos: ' + JSON.stringify(await ev(FRAMES).catch(() => [])));
+  }
+  if (took > 4500 && !fails.length) fails.push('tardó ' + Math.round(took / 1000) + ' s en mostrarse');
   await shot(name);
   for (const f of fails) note('pantalla', f);
   results.push({ name, ok: fails.length === 0, len: r.len, ping: p });
-  console.log(`${fails.length ? 'FALLA' : 'OK   '} ${name} (${r.box?.join('x')}, ${r.len} letras, ${r.frames} marcos, ${p} ms)${fails.length ? ' -> ' + fails.join(' ; ') : ''}`);
+  console.log(`${fails.length ? 'FALLA' : 'OK   '} ${name} (${r.box?.join('x')}, ${r.len} letras, ${r.frames} marcos, ${took} ms)${fails.length ? ' -> ' + fails.join(' ; ') : ''}`);
 }
 
 // ---------- pulsar controles ----------
@@ -156,6 +166,7 @@ async function sweepClicks(name, reopen) {
       x.el.click(); return x.label;
     })()`, 10000).catch((e) => 'ERROR ' + e.message);
     await sleep(350);
+    console.log(`     t=${Math.floor(Date.now() / 1000)} ${name} › «${String(res).slice(0, 40)}»`);
     const p = await ping();
     if (p < 0) { note('la página se congeló tras pulsar', String(res)); break; }
     // lo que se abrió (diálogos, ventanas) se cierra; si cambió de pantalla, se vuelve
