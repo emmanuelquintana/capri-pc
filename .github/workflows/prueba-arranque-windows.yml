@@ -86,3 +86,4 @@ jobs:
           Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
           exit $code
 # diag
+# diag2

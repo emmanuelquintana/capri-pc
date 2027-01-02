@@ -67,11 +67,14 @@ for (const tab of tabs) {
 // 2. el estado de los oídos contesta siempre, y rápido
 const call = (m, a) => `window.__TAURI_INTERNALS__.invoke('bridge', { method: '${m}', args: ${JSON.stringify(a)} })`;
 // diagnóstico: qué llamadas contestan (para distinguir «se congeló lo de los oídos» de «la llamada nunca llega»)
+let hung = false;
 for (const [m, a] of [['meeting:take', null], ['ears:state', null]]) {
   const t0 = Date.now();
   const r = await ev(call(m, a), 20000).then(() => 'contesta', (e) => 'SIN RESPUESTA ' + String(e.message).slice(0, 30));
   console.log(`diagnóstico ${m}: ${r} (${Date.now() - t0} ms)`);
+  if (m === 'ears:state' && r !== 'contesta') hung = true;
 }
+if (hung) { check(false, 'ears:state no contestó en 20 s: los oídos están congelados (se corta la prueba aquí)'); console.log(`\n${fails.length} comprobaciones fallaron:\n- ${fails.join('\n- ')}`); process.exit(1); }
 let slowest = 0;
 for (let i = 0; i < 15; i++) {
   const t0 = Date.now();
