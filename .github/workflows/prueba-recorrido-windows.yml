@@ -1,13 +1,10 @@
 # Recorrido completo de Capri PC en Windows de CI con el instalador de verdad (nada de código suelto): abre cada pantalla y pulsa
-# cada control seguro (tools/tour.mjs), con capturas en el registro (líneas «SHOT nombre base64»), en varias situaciones:
+# cada control seguro (tools/tour.mjs), con capturas en el registro (líneas «SHOTPART nombre i n base64», que se juntan con un script), en varias situaciones:
 # instalación limpia, pantalla chica con escala 125 y 150 %, sin internet, sin micrófono y con el permiso negado, los 9 idiomas,
 # actualizar desde una versión anterior conservando los datos, y un rato largo encendida. Repo público: solo salen resultados.
 name: Recorrido en Windows
 
 on:
-  push: # TEMPORAL: solo para validar esta rama
-    branches: ['claude/project-thread-8zhbqg']
-    paths: ['.github/workflows/prueba-recorrido-windows.yml', 'tools/tour.mjs']
   workflow_call:
     inputs:
       rama:
@@ -37,7 +34,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: emmanuelquintana/Capri-Desktop
-          ref: ${{ inputs.rama || 'claude/project-thread-8zhbqg' }}
+          ref: ${{ inputs.rama || 'claude/project-thread-rcnw59' }}
           token: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
           persist-credentials: false
       - name: Commit de Capri-Desktop que se prueba
@@ -89,7 +86,7 @@ jobs:
         id: sit
         shell: pwsh
         run: |
-          $rapida = '${{ inputs.rapida || (github.event_name == 'push') }}' -eq 'true' -and '${{ matrix.rapida }}' -eq 'no'
+          $rapida = '${{ inputs.rapida }}' -eq 'true' -and '${{ matrix.rapida }}' -eq 'no'
           "saltar=$($rapida.ToString().ToLower())" | Out-File $env:GITHUB_OUTPUT -Append
       - name: Instalar la versión anterior y dejarle datos
         if: ${{ matrix.desde && steps.sit.outputs.saltar != 'true' }}

@@ -291,6 +291,16 @@ jobs:
     secrets:
       CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
 
+  recorrido:
+    # (1.18.3) la app instalada, pantalla por pantalla y en varias situaciones (tools/tour.mjs): el release lo espera
+    needs: fuente
+    if: inputs.publicar && inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
+    uses: ./.github/workflows/prueba-recorrido-windows.yml
+    with:
+      rama: ${{ needs.fuente.outputs.sha }}
+    secrets:
+      CAPRI_DESKTOP_TOKEN: ${{ secrets.CAPRI_DESKTOP_TOKEN }}
+
   build:
     needs: fuente
     if: inputs.msix_de_corrida == '' && inputs.corregir_msix_de_corrida == '' && inputs.msix_recon == '' && inputs.msix_final_de_corrida == ''
@@ -568,7 +578,7 @@ jobs:
   # Si las trae, la compilación falla y no se puede publicar.
   verificar:
     if: inputs.publicar
-    needs: [build, pruebas, pruebas-rust, pruebas-nombres, arranque-windows]
+    needs: [build, pruebas, pruebas-rust, pruebas-nombres, arranque-windows, recorrido]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/download-artifact@v4
@@ -592,7 +602,7 @@ jobs:
   # crea el release con las novedades de esa versión del CHANGELOG.
   release:
     if: inputs.publicar
-    needs: [fuente, build, verificar, pruebas, pruebas-rust, pruebas-nombres, arranque-windows]
+    needs: [fuente, build, verificar, pruebas, pruebas-rust, pruebas-nombres, arranque-windows, recorrido]
     runs-on: ubuntu-latest
     # Los secretos de la firma (CAPRI_UPDATE_SIGNING_KEY y su contraseña) se guardan en este «environment» y solo se ven aquí:
     # en Settings › Environments › capri-pc se puede limitar a la rama main y pedir tu aprobación antes de cada release.
