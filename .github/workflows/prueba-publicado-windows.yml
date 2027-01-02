@@ -51,6 +51,11 @@ jobs:
         if: matrix.caso == 'actualizacion-desde-la-app'
         shell: pwsh
         run: |
+          # (la versión anterior publicada no conoce CAPRI_DEBUG_PORT: se le da el puerto de depuración por la política de WebView2)
+          $k = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2\AdditionalBrowserArguments'
+          New-Item -Path $k -Force | Out-Null
+          Set-ItemProperty -Path $k -Name 'capri.exe' -Value '--remote-debugging-port=9222 --remote-allow-origins=*'
+          Set-ItemProperty -Path $k -Name '*' -Value '--remote-debugging-port=9222 --remote-allow-origins=*'
           $env:CAPRI_DEBUG_PORT = '9222'
           Start-Process $env:EXE
           node tools/update-check.mjs --hasta=${{ inputs.hasta }} --install
@@ -65,6 +70,7 @@ jobs:
           }
           if (-not $ok) { Write-Host '== capri.log'; Get-Content "$env:APPDATA\Capri\capri.log" -Tail 40 -ErrorAction SilentlyContinue; throw 'La app no terminó en la versión publicada' }
           Write-Host 'OK    se actualizó sola a la versión publicada y volvió a abrirse'
+          Remove-Item -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\WebView2' -Recurse -Force -ErrorAction SilentlyContinue
           Get-Process capri -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 3
       - name: Comprobar versión, datos y recorrer pantallas
